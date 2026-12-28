@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../lib/api';
 import { DAILY_ADVENTURE_LIMIT, REGIONS, STAGES, missingTypes, trainerTitle, type AdventureMonster, type AdventureRun, type AdventureView } from '../../shared/adventure';
-import { activeFighter, ultOf, ULT_MAX, WEATHER, type Action } from '../../shared/arena';
+import { activeFighter, fighterAppearance, ultOf, ULT_MAX, WEATHER, type Action } from '../../shared/arena';
 import { typeMultiplier } from '../../shared/battle';
 import BattleStage from './arena/BattleStage';
 import { BattleCommands, BattleLog, BattleSoundToggle, BattleStatus } from './arena/BattleControls';
@@ -9,6 +9,7 @@ import { usePlayback } from './arena/usePlayback';
 import { TYPE_INFO } from '../../shared/types';
 import { TypeBadges } from './TypeBadge';
 import MegaBadge from './MegaBadge';
+import MegaArtwork from './MegaArtwork';
 
 const typeLabel = (type: string) => `${TYPE_INFO[type]?.icon ?? ''} ${TYPE_INFO[type]?.th ?? type}`;
 const starsLabel = (stars: number) => '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -57,7 +58,7 @@ function AdventureFight({ run, childName, busy, remaining, message, onAct, onBac
           <div className="arena-bench-pick">
             {bench.map(({ fighter, index }) => (
               <button key={index} disabled={!canAct} onClick={() => onAct('SWITCH', index)}>
-                <img src={fighter.image_url} alt="" />
+                <MegaArtwork src={fighterAppearance(fighter).image_url} fallback={fighter.image_url} />
                 <span><strong>{fighter.name}</strong><small>❤️ {fighter.hp}/{fighter.stats.hp}</small><TypeBadges primary={fighter.type_primary} secondary={fighter.type_secondary} iconOnly /></span>
               </button>
             ))}

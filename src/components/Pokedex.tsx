@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { TypeBadges, typeLabel } from "./TypeBadge";
 import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./CatalogSearch";
 import MegaBadge from "./MegaBadge";
+import MegaArtwork from "./MegaArtwork";
 import { megaFormsFor } from "../../shared/mega";
 
 type Entry = {
@@ -143,26 +144,48 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
         </div>
         <p className="catalog-count" role="status">แสดง {Math.min(limit, shown.length)} จาก {shown.length} ตัว</p>
         <div className="dex-grid">
-          {shown.slice(0, limit).map((entry) => (
-            <button
-              className={"dex-card" + (entry.registered ? "" : " missing") + (selected === entry.id ? " selected" : "")}
-              key={entry.id}
-              aria-expanded={selected === entry.id}
-              onClick={() => setSelected(selected === entry.id ? null : entry.id)}
-            >
-              <span className="dex-number">#{String(entry.external_id ?? "?").padStart(3, "0")}</span>
-              <img src={entry.image_url} alt="" loading="lazy" />
-              <strong>{entry.name}</strong>
-              <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} iconOnly />
-              <span className={"rarity rarity-" + entry.rarity.toLowerCase()}>{entry.rarity}</span>
-              <MegaBadge externalId={entry.external_id} showForms={selected === entry.id} />
-              {selected === entry.id && (
-                entry.registered
-                  ? <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} />
-                  : <small className="dex-hint">{howToGet(entry)}</small>
-              )}
-            </button>
-          ))}
+          {shown.slice(0, limit).map((entry) => {
+            const expanded = selected === entry.id;
+            const forms = expanded ? megaFormsFor(entry.external_id) : [];
+            return (
+              <Fragment key={entry.id}>
+                <button
+                  className={"dex-card" + (entry.registered ? "" : " missing") + (expanded ? " selected" : "")}
+                  aria-expanded={expanded}
+                  aria-controls={forms.length > 0 ? "mega-gallery-" + entry.id : undefined}
+                  onClick={() => setSelected(expanded ? null : entry.id)}
+                >
+                  <span className="dex-number">#{String(entry.external_id ?? "?").padStart(3, "0")}</span>
+                  <img src={entry.image_url} alt="" loading="lazy" />
+                  <strong>{entry.name}</strong>
+                  <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} iconOnly />
+                  <span className={"rarity rarity-" + entry.rarity.toLowerCase()}>{entry.rarity}</span>
+                  <MegaBadge externalId={entry.external_id} />
+                  {expanded && (
+                    entry.registered
+                      ? <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} />
+                      : <small className="dex-hint">{howToGet(entry)}</small>
+                  )}
+                </button>
+                {forms.length > 0 && (
+                  <section className="dex-mega-gallery" id={"mega-gallery-" + entry.id} aria-label={"ร่างเมก้าของ " + entry.name}>
+                    <h3>💎 ร่างเมก้าของ {entry.name}</h3>
+                    <div className="dex-mega-forms">
+                      {forms.map((form) => (
+                        <figure className="dex-mega-form" key={form.name}>
+                          <MegaArtwork src={form.image_url} fallback={entry.image_url} loading="lazy" />
+                          <figcaption>
+                            <strong>{form.name}</strong>
+                            <TypeBadges primary={form.type_primary} secondary={form.type_secondary} />
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </Fragment>
+            );
+          })}
         </div>
         {shown.length === 0 && <p className="muted shop-empty">{query.trim() ? "ไม่พบโปเกมอนที่ตรงกับคำค้น" : filter === "missing" ? "สะสมครบแล้ว! 🎉" : "ยังไม่มีโปเกมอนในรายการนี้"}</p>}
         {limit < shown.length && <button className="catalog-more" onClick={() => setLimit((value) => value + CATALOG_PAGE_SIZE)}>แสดงโปเกมอนเพิ่ม</button>}
