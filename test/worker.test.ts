@@ -554,8 +554,40 @@ describe("arena rooms", () => {
   type View = {
     room: { code: string; status: string; version: number; winner: string | null; reward_points: number; my_side: string };
     parent_team: { id: string }[];
-    state: { turn: string; winner: string | null; teams: Record<string, { fighters: { name: string }[] }> } | null;
+    blocked_characters: { id: string; name: string }[];
+    state: { turn: string; firstTurn?: string; round: number; winner: string | null; teams: Record<string, { fighters: { name: string }[] }> } | null;
   };
+
+  it("allows both sides to choose their own Mega form and keeps the Collection unchanged", async () => {
+    await env.DB.prepare("UPDATE characters SET external_id = '6', name = 'Charizard', type_secondary = 'Flying' WHERE id = 'starter'").run();
+    const kid = await sessionCookie("child-user");
+    const parent = await sessionCookie("parent");
+    const purchased = await post("/api/shop/purchase", kid, { characterId: "starter" });
+    expect(purchased.ok).toBe(true);
+    const owned = await env.DB.prepare("SELECT id FROM child_characters WHERE child_id = 'child' AND character_id = 'starter'").first<{ id: string }>();
+    const created = await post("/api/arena/rooms", parent, { difficulty: "EASY", prize: 0, autoParent: false, parentTeam: ["starter"] });
+    expect(created.status).toBe(201);
+    const { room } = await created.json() as View;
+    const path = "/api/arena/rooms/" + room.code;
+    await post(path + "/join", kid, {});
+    const ready = await (await post(path + "/team", kid, { childCharacterIds: [owned!.id] })).json() as View;
+    const mega = (cookie: string, version: number, target: number) => post(path + "/action", cookie, { action: "MEGA", target, version });
+    const childFirst = ready.state?.turn === "CHILD";
+    const [firstCookie, secondCookie] = childFirst ? [kid, parent] : [parent, kid];
+    expect((await mega(secondCookie, ready.room.version, 0)).status).toBe(409);
+    const first = await mega(firstCookie, ready.room.version, childFirst ? 0 : 1);
+    expect(first.status).toBe(200);
+    const transformed = await first.json() as View;
+    expect((await mega(firstCookie, ready.room.version, 1)).status).toBe(409);
+    const reply = await mega(secondCookie, transformed.room.version, childFirst ? 1 : 0);
+    expect(reply.status).toBe(200);
+    const after = await reply.json() as View;
+    expect(after.state?.teams.CHILD.fighters[0]).toMatchObject({ name: "Mega Charizard X", type_secondary: "Dragon" });
+    expect(after.state?.teams.PARENT.fighters[0]).toMatchObject({ name: "Mega Charizard Y", type_secondary: "Flying" });
+    expect((await mega(firstCookie, after.room.version, 1)).status).toBe(409);
+    const collection = await (await get("/api/collection", kid)).json();
+    expect(collection).toMatchObject({ child: { points_balance: 600 }, collection: [{ name: "Charizard", external_id: "6", level: 1, xp: 0 }] });
+  });
   const get = (path: string, cookie: string) => SELF.fetch("https://example.test" + path, { headers: { cookie } });
 
   async function roomWithTeam(autoParent: boolean, prize = 50) {
@@ -596,17 +628,70 @@ describe("arena rooms", () => {
 
   it("enforces turns and rejects a stale version", async () => {
     const { parent, kid, code, view } = await roomWithTeam(false);
-    expect((await post(`/api/arena/rooms/${code}/action`, parent, { version: view.room.version, action: "ATTACK" })).status).toBe(409);
-    const first = await post(`/api/arena/rooms/${code}/action`, kid, { version: view.room.version, action: "ATTACK" });
+    const opener = view.state!.firstTurn;
+    expect(["CHILD", "PARENT"]).toContain(opener);
+    expect(view.state!.turn).toBe(opener);
+    const [firstCookie, secondCookie] = opener === "CHILD" ? [kid, parent] : [parent, kid];
+    expect((await post(`/api/arena/rooms/${code}/action`, secondCookie, { version: view.room.version, action: "GUARD" })).status).toBe(409);
+    const first = await post(`/api/arena/rooms/${code}/action`, firstCookie, { version: view.room.version, action: "GUARD" });
     expect(first.status).toBe(200);
     // Same version again (a double tap) is refused.
-    expect((await post(`/api/arena/rooms/${code}/action`, kid, { version: view.room.version, action: "ATTACK" })).status).toBe(409);
+    expect((await post(`/api/arena/rooms/${code}/action`, firstCookie, { version: view.room.version, action: "GUARD" })).status).toBe(409);
     const next = await first.json() as View;
-    expect(next.state?.turn).toBe("PARENT");
-    expect((await post(`/api/arena/rooms/${code}/action`, parent, { version: next.room.version, action: "GUARD" })).status).toBe(200);
+    expect(next.state).toMatchObject({ round: 1, turn: opener === "CHILD" ? "PARENT" : "CHILD" });
+    expect((await post(`/api/arena/rooms/${code}/action`, secondCookie, { version: next.room.version, action: "GUARD" })).status).toBe(200);
     const parentView = await (await get(`/api/arena/rooms/${code}`, parent)).json() as View;
     expect(parentView.room.my_side).toBe("PARENT");
-    expect(parentView.state?.turn).toBe("CHILD");
+    expect(parentView.state).toMatchObject({ turn: opener, round: 2 });
+  });
+
+  it("allows zero to five room-specific blocks and validates the list against the active catalog", async () => {
+    const parent = await sessionCookie("parent");
+    const kid = await sessionCookie("child-user");
+    await env.DB.prepare(`INSERT INTO characters (id, name, slug, type_primary, image_url, price, rarity)
+      SELECT 'block-' || value, 'Extra ' || value, 'block-' || value, 'Fire', '', 100, 'LEGENDARY' FROM json_each('[1,2,3,4]')`).run();
+    const ids = ["starter", "block-1", "block-2", "block-3", "block-4"];
+    const setup = { difficulty: "EASY", prize: 0, autoParent: false, parentTeam: ["starter"] };
+    for (const blockedCharacterIds of [["missing"], ["starter", "starter"], [...ids, "evolved"]]) {
+      expect((await post("/api/arena/rooms", parent, { ...setup, blockedCharacterIds })).status).toBe(400);
+    }
+    const catalog = await (await get("/api/arena/characters?purpose=block&difficulty=EASY", parent)).json() as { characters: { id: string }[] };
+    expect(catalog.characters.map((monster) => monster.id)).toEqual(expect.arrayContaining(ids));
+    expect((await get("/api/arena/characters?purpose=block", kid)).status).toBe(403);
+    const opening = await post("/api/arena/rooms", parent, { ...setup, blockedCharacterIds: ids });
+    expect(opening.status).toBe(201);
+    const first = await opening.json() as View;
+    expect(first.blocked_characters.map((monster) => monster.id)).toEqual(ids);
+    await post(`/api/arena/rooms/${first.room.code}/cancel`, parent, {});
+    const another = await (await post("/api/arena/rooms", parent, { ...setup, blockedCharacterIds: [] })).json() as View;
+    expect(another.blocked_characters).toEqual([]);
+  });
+
+  it("rejects a blocked owned character and lets the room owner unblock it before the match", async () => {
+    const parent = await sessionCookie("parent");
+    const kid = await sessionCookie("child-user");
+    await post("/api/shop/purchase", kid, { characterId: "starter" });
+    const owned = await env.DB.prepare("SELECT id FROM child_characters WHERE character_id = 'starter'").first<{ id: string }>();
+    const setup = { difficulty: "EASY", prize: 0, autoParent: false, parentTeam: ["starter"], blockedCharacterIds: ["starter"] };
+    const opened = await (await post("/api/arena/rooms", parent, setup)).json() as View;
+    const path = "/api/arena/rooms/" + opened.room.code;
+    const picking = await (await post(path + "/join", kid, {})).json() as View;
+    expect(picking.blocked_characters).toMatchObject([{ id: "starter", name: "Starter" }]);
+    const team = { childCharacterIds: [owned!.id] };
+    const refused = await post(path + "/team", kid, team);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: "CHARACTER_BLOCKED" } });
+    const clear = { version: picking.room.version, blockedCharacterIds: [] };
+    expect((await post(path + "/blocks", kid, clear)).status).toBe(403);
+    expect((await post(path + "/blocks", parent, { ...clear, version: opened.room.version })).status).toBe(409);
+    const updated = await post(path + "/blocks", parent, clear);
+    expect(updated.status).toBe(200);
+    expect((await updated.json() as View).blocked_characters).toEqual([]);
+    const started = await post(path + "/team", kid, team);
+    expect(started.status).toBe(200);
+    const state = await started.json() as View;
+    expect(state.parent_team[0].id).toBe("starter");
+    expect((await post(path + "/blocks", parent, { ...clear, version: state.room.version })).status).toBe(409);
   });
 
   it("only lets a child use monsters they own and only once per slot", async () => {
@@ -708,8 +793,8 @@ describe("arena rooms", () => {
     expect(seen.emotes.map((e) => [e.side, e.emoji])).toEqual([["CHILD", "🔥"], ["PARENT", "👏"]]);
     expect(seen.room.emote_seq).toBe(2);
     expect(seen.room.version).toBe(view.room.version);
-    // The child's move still applies after the reactions.
-    expect((await post(`/api/arena/rooms/${code}/action`, kid, { version: view.room.version, action: "ATTACK" })).status).toBe(200);
+    const actor = view.state?.turn === "CHILD" ? kid : parent;
+    expect((await post(`/api/arena/rooms/${code}/action`, actor, { version: view.room.version, action: "ATTACK" })).status).toBe(200);
   });
 
   it("shows the field while picking, and charges an item once when used", async () => {
@@ -746,7 +831,10 @@ describe("arena rooms", () => {
     const ids = (await env.DB.prepare("SELECT id FROM child_characters WHERE child_id = 'child' ORDER BY character_id DESC").all<{ id: string }>()).results.map((r) => r.id);
     const { room } = await (await post("/api/arena/rooms", parent, { difficulty: "EASY", prize: 0, autoParent: false })).json() as View;
     await post(`/api/arena/rooms/${room.code}/join`, kid, {});
-    const started = await (await post(`/api/arena/rooms/${room.code}/team`, kid, { childCharacterIds: ids, item: "ETHER" })).json() as View;
+    let started = await (await post(`/api/arena/rooms/${room.code}/team`, kid, { childCharacterIds: ids, item: "ETHER" })).json() as View;
+    if (started.state?.turn === "PARENT") {
+      started = await (await post(`/api/arena/rooms/${room.code}/action`, parent, { version: started.room.version, action: "GUARD" })).json() as View;
+    }
 
     await env.DB.prepare("UPDATE children SET points_balance = 10 WHERE id = 'child'").run();
     expect((await post(`/api/arena/rooms/${room.code}/action`, kid, { version: started.room.version, action: "ITEM" })).status).toBe(409);

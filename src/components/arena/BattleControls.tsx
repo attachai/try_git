@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { activeFighter, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
+import { activeFighter, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
 import { typeMultiplier } from "../../../shared/battle";
+import { megaFormsFor } from "../../../shared/mega";
 import { TYPE_ICON } from "../../../shared/types";
+import { TypeBadges } from "../TypeBadge";
 import { isMuted, setMuted } from "./sound";
 
 export function BattleSoundToggle() {
@@ -27,7 +29,7 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   state: BattleState;
   side: Side;
   disabled: boolean;
-  onAction: (action: Action) => void;
+  onAction: (action: Action, target?: number) => void;
 }) {
   const team = state.teams[side];
   const fighter = activeFighter(state, side);
@@ -37,6 +39,8 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   const energyShort = team.energy < cost;
   const ultimate = ultOf(team);
   const ultimateReady = ultimate >= ULT_MAX;
+  const forms = megaFormsFor(fighter.external_id);
+  const usedMega = megaUsed(team);
   const effect = special.target ? STATUS_INFO[special.target.kind].label : special.self ? STATUS_INFO[special.self.kind].label
     : special.pierce ? "ทะลุเกราะ" : special.drain ? "ดูด HP" : special.heal ? "ฟื้น HP" : null;
 
@@ -55,6 +59,23 @@ export function BattleCommands({ state, side, disabled, onAction }: {
       <button className={"battle-command command-ultimate" + (ultimateReady ? " charged" : "")} disabled={disabled || !ultimateReady} onClick={() => onAction("ULTIMATE")}>
         <span className="command-icon" aria-hidden="true">💥</span><span><strong>{ultimateReady ? ULTIMATE_NAMES[fighter.type_primary] ?? ULTIMATE_NAMES.Normal : "ท่าไม้ตาย"}</strong><small>{ultimateReady ? "ไม้ตายพร้อม · ไม่ใช้พลัง" : `สะสมพลังไม้ตาย ${ultimate}%`}</small></span>
       </button>
+      {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : forms.length > 0 ? (
+        <fieldset className="mega-commands">
+          <legend>💎 เมก้าวิวัฒนาการ</legend>
+          <p>เลือกได้ 1 ร่างต่อทีม · ใช้ 1 เทิร์น · ฟรี</p>
+          <div className="mega-options">
+            {forms.map((form, index) => (
+              <button className="battle-command command-mega" key={form.name} disabled={disabled} onClick={() => onAction("MEGA", index)}>
+                <span>
+                  <strong>{form.name}</strong>
+                  <TypeBadges primary={form.type_primary} secondary={form.type_secondary} />
+                  <small>โจมตี +{form.attackBonus}% · ป้องกัน +{form.defenseBonus}%</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
     </div>
   );
 }

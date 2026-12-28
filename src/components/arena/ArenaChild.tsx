@@ -3,13 +3,14 @@ import { api } from "../../lib/api";
 import { computeStats, typeMultiplier, weakTo } from "../../../shared/battle";
 import { ITEMS, parentLevelFor, THEMES, WEATHER, weatherMultiplier, type ItemKind } from "../../../shared/arena";
 import { TYPE_INFO, TypeBadges } from "../TypeBadge";
+import MegaBadge from "../MegaBadge";
 import { TOURNAMENT_STAGES } from "../../../shared/progression";
 import ArenaHistory from "./ArenaHistory";
 import ArenaProfile from "./ArenaProfile";
 import BattleView from "./BattleView";
 import { DIFFICULTY_LABEL, useRoom, type RoomView } from "./useRoom";
 
-type Owned = { child_character_id: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary?: string | null; level: number };
+type Owned = { child_character_id: string; character_id: string; external_id?: string | null; name: string; image_url: string; rarity: string; type_primary: string; type_secondary?: string | null; level: number };
 const TEAM_MAX = 3;
 
 type Props = { collection: Owned[]; onBack: () => void; onFinished: () => Promise<void> };
@@ -21,6 +22,10 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
   const [item, setItem] = useState<ItemKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const blocked = view?.blocked_characters ?? [];
+  const blockedIds = new Set(blocked.map((monster) => monster.id));
+  const available = collection.filter((monster) => !blockedIds.has(monster.character_id));
+  const selected = picked.filter((id) => available.some((monster) => monster.child_character_id === id));
 
   // Refresh points once the battle ends, whoever landed the final hit, and after
   // using an item (it's paid for when used).
@@ -51,20 +56,23 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
 
   function join(event: FormEvent) {
     event.preventDefault();
+    setPicked([]);
+    setItem(null);
     run(() => api<RoomView>("/api/arena/rooms/" + code + "/join", { method: "POST", body: "{}" })).catch(() => undefined);
   }
 
   function togglePick(id: string) {
-    setPicked((current) => current.includes(id)
-      ? current.filter((item) => item !== id)
-      : current.length < TEAM_MAX ? [...current, id] : current);
+    if (!available.some((monster) => monster.child_character_id === id)) return;
+    setPicked(selected.includes(id)
+      ? selected.filter((item) => item !== id)
+      : selected.length < TEAM_MAX ? [...selected, id] : selected);
   }
 
   function startFight() {
     if (!view) return;
     run(() => api<RoomView>("/api/arena/rooms/" + view.room.code + "/team", {
       method: "POST",
-      body: JSON.stringify({ childCharacterIds: picked, item }),
+      body: JSON.stringify({ childCharacterIds: selected, item }),
     })).catch(() => undefined);
   }
 
@@ -149,10 +157,13 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
 
         <section className="panel">
           <div className="section-heading"><h2>เลือกทีม</h2><span>แตะเรียงลำดับ 1-2-3</span></div>
+          {blocked.length > 0 && <p className="arena-block-note" role="status">🔒 รอบนี้ผู้ปกครองบล็อก {blocked.map((monster) => monster.name).join(", ")}</p>}
+          {collection.length > 0 && available.length === 0 && <p className="arena-block-note">ตัวในทีมถูกบล็อกหมด ลองขอให้ผู้ปกครองปลดบล็อกสักตัวในห้องนี้นะ</p>}
           {collection.length === 0 ? <p className="muted">ยังไม่มีตัวละคร ไปหาจากร้านก่อนนะ</p> : (
             <div className="arena-pick-grid">
               {collection.map((monster) => {
-                const order = picked.indexOf(monster.child_character_id);
+                const order = selected.indexOf(monster.child_character_id);
+                const isBlocked = blockedIds.has(monster.character_id);
                 const beats = foes.filter((foe) => typeMultiplier(monster.type_primary, foe) > 1);
                 const threats = foes.filter((foe) => typeMultiplier(foe.type_primary, monster) > 1);
                 const stats = computeStats(monster);
@@ -160,13 +171,17 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
                 return (
                   <button
                     key={monster.child_character_id}
-                    className={"arena-pick" + (order >= 0 ? " picked" : "")}
+                    className={"arena-pick" + (order >= 0 ? " picked" : "") + (isBlocked ? " arena-pick-blocked" : "")}
+                    disabled={isBlocked || busy}
+                    aria-pressed={order >= 0}
                     onClick={() => togglePick(monster.child_character_id)}
                   >
                     {order >= 0 && <span className="arena-pick-order">{order + 1}</span>}
                     <img src={monster.image_url} alt="" />
                     <strong>{monster.name} <span className="level-chip">Lv.{monster.level}</span></strong>
+                    {isBlocked && <small className="arena-block-note">🔒 ถูกบล็อก</small>}
                     <TypeBadges primary={monster.type_primary} secondary={monster.type_secondary} iconOnly />
+                    <MegaBadge externalId={monster.external_id} />
                     <small>❤️{stats.hp} ⚔️{stats.atk} 🛡️{stats.def}</small>
                     {beats.length > 0 && <small className="arena-good">💪 ชนะ {beats.map((foe) => foe.name).join(", ")}</small>}
                     {threats.length > 0 && <small className="arena-bad">⚠️ แพ้ {threats.map((foe) => foe.name).join(", ")}</small>}
@@ -176,10 +191,10 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
               })}
             </div>
           )}
-          {picked.length > 0 && (
+          {selected.length > 0 && (
             <p className="muted">
-              {tournament ? "ศัตรูรอบแรก" : "ทีม " + view.room.parent_name} จะเป็น <span className="level-chip">Lv.{parentLevelFor(picked.map((id) => collection.find((monster) => monster.child_character_id === id)?.level ?? 1))}</span> ตามเลเวลเฉลี่ยทีมคุณ{tournament ? " (รอบต่อไป +1 และ +2)" : ""}
-              {picked.length < TEAM_MAX ? " · ลงน้อยกว่า 3 ตัว ได้ HP +20% ทุกตัว" : ""}
+              {tournament ? "ศัตรูรอบแรก" : "ทีม " + view.room.parent_name} จะเป็น <span className="level-chip">Lv.{parentLevelFor(selected.map((id) => collection.find((monster) => monster.child_character_id === id)?.level ?? 1))}</span> ตามเลเวลเฉลี่ยทีมคุณ{tournament ? " (รอบต่อไป +1 และ +2)" : ""}
+              {selected.length < TEAM_MAX ? " · ลงน้อยกว่า 3 ตัว ได้ HP +20% ทุกตัว" : ""}
             </p>
           )}
           <p className="arena-label">🎒 พกไอเทม 1 ชิ้น (จ่ายแต้มเมื่อใช้)</p>
@@ -192,8 +207,8 @@ export default function ArenaChild({ collection, onBack, onFinished }: Props) {
               </button>
             ))}
           </div>
-          <button className="submit-button earn arena-start" disabled={busy || picked.length === 0} onClick={startFight}>
-            {busy ? "กำลังเริ่ม..." : "⚔️ เริ่มสู้! (" + picked.length + " ตัว)"}
+          <button className="submit-button earn arena-start" disabled={busy || selected.length === 0} onClick={startFight}>
+            {busy ? "กำลังเริ่ม..." : "⚔️ เริ่มสู้! (" + selected.length + " ตัว)"}
           </button>
           {message && <p className="feedback">{message}</p>}
         </section>

@@ -13,10 +13,12 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
   // While events play, show the fighter and HP of that moment instead of the final state.
   const active = display ? display.active[side] : team.active;
   const fighter = team.fighters[active];
+  const mega = display ? display.mega[side][active] : !!fighter.beforeMega;
+  const identity = !mega && fighter.beforeMega ? fighter.beforeMega : fighter;
   const hp = display ? display.hp[side][active] : fighter.hp;
   const percent = Math.round((hp / fighter.stats.hp) * 100);
   return (
-    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "")}>
+    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "")}>
       <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
         <img src={fighter.image_url} alt="" />
         {impact && <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true"><i /><i /><i /></div>}
@@ -26,11 +28,11 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
       </div>
       <div className="arena-fighter-info">
         <div className="arena-fighter-top">
-          <strong>{fighter.name}{fighter.level ? <span className="level-chip">Lv.{fighter.level}</span> : null}</strong>
-          <TypeBadges primary={fighter.type_primary} secondary={fighter.type_secondary} iconOnly />
+          <strong>{identity.name}{fighter.level ? <span className="level-chip">Lv.{fighter.level}</span> : null}</strong>
+          <TypeBadges primary={identity.type_primary} secondary={identity.type_secondary} iconOnly />
           <span className="arena-owner">{label}</span>
         </div>
-        <div className="arena-hp" role="progressbar" aria-label={"พลังชีวิต " + fighter.name} aria-valuemin={0} aria-valuenow={hp} aria-valuemax={fighter.stats.hp}>
+        <div className="arena-hp" role="progressbar" aria-label={"พลังชีวิต " + identity.name} aria-valuemin={0} aria-valuenow={hp} aria-valuemax={fighter.stats.hp}>
           <span className="arena-hp-chip" style={{ width: percent + "%" }} />
           <span className={"arena-hp-fill" + (percent <= 25 ? " low" : percent <= 50 ? " mid" : "")} style={{ width: percent + "%" }} />
         </div>

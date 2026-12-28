@@ -18,7 +18,7 @@ export type Fx = {
   impact: Impact | null;
 };
 // What the cards should show while events play: which fighter is out and its HP.
-export type Display = { active: Record<Side, number>; hp: Record<Side, number[]> };
+export type Display = { active: Record<Side, number>; hp: Record<Side, number[]>; mega: Record<Side, boolean[]> };
 
 const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
 const COMMENTARY_MS = 1500;
@@ -29,13 +29,14 @@ const FLOAT_MS = 1200;
 const DURATION: Record<BattleEvent["kind"], number> = {
   attack: 350, special: 750, ultimate: 1400, hit: 650, miss: 550, heal: 550, status: 450, buff: 450,
   tick: 500, guard: 450, paralyzed: 450, faint: 800, switch: 550, win: 1000,
-  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000,
+  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000,
 };
 
 function snapshot(state: BattleState): Display {
   return {
     active: { CHILD: state.teams.CHILD.active, PARENT: state.teams.PARENT.active },
     hp: { CHILD: state.teams.CHILD.fighters.map((f) => f.hp), PARENT: state.teams.PARENT.fighters.map((f) => f.hp) },
+    mega: { CHILD: state.teams.CHILD.fighters.map((f) => !!f.beforeMega), PARENT: state.teams.PARENT.fighters.map((f) => !!f.beforeMega) },
   };
 }
 
@@ -95,10 +96,11 @@ export function usePlayback(state: BattleState, me: Side) {
       timers.push(window.setTimeout(() => setFx((fx) => (fx.commentary?.id === id ? { ...fx, commentary: null } : fx)), COMMENTARY_MS));
     };
     const alive = (side: Side) => current.hp[side].filter((hp) => hp > 0).length;
+    const showCurrent = () => setDisplay(structuredClone(current));
     const setHp = (event: BattleEvent) => {
       if (event.hp === undefined) return;
       current.hp[event.side] = current.hp[event.side].map((hp, i) => (i === event.index ? event.hp! : hp));
-      setDisplay({ active: { ...current.active }, hp: { CHILD: [...current.hp.CHILD], PARENT: [...current.hp.PARENT] } });
+      showCurrent();
     };
 
     function play(event: BattleEvent) {
@@ -129,6 +131,16 @@ export function usePlayback(state: BattleState, me: Side) {
             screen: "flash flash-" + (event.type ?? "Normal").toLowerCase(),
           }));
           say("ท่าไม้ตาย!!! 💥", "ultimate");
+          break;
+        case "mega":
+          current.mega[event.side][event.index] = true;
+          showCurrent();
+          sfx.special();
+          setFx((fx) => ({
+            ...fx,
+            sprite: { [event.side]: "mega" },
+            banner: { text: "💎 " + (event.move ?? "เมก้าวิวัฒนาการ"), type: "mega" },
+          }));
           break;
         case "hit": {
           setHp(event);
@@ -226,7 +238,7 @@ export function usePlayback(state: BattleState, me: Side) {
           break;
         case "switch":
           current.active[event.side] = event.index;
-          setDisplay({ active: { ...current.active }, hp: { CHILD: [...current.hp.CHILD], PARENT: [...current.hp.PARENT] } });
+          showCurrent();
           sfx.enter();
           setFx((fx) => ({ ...fx, sprite: { [event.side]: "enter" }, floats: fx.floats.filter((float) => float.side !== event.side) }));
           if (current.hp[event.side].length > 1 && alive(event.side) === 1) say("ตัวสุดท้าย! ฮึดสู้!! 🔥", "clutch");
@@ -242,7 +254,7 @@ export function usePlayback(state: BattleState, me: Side) {
     }
 
     setPlaying(true);
-    setDisplay({ active: { ...current.active }, hp: { CHILD: [...current.hp.CHILD], PARENT: [...current.hp.PARENT] } });
+    showCurrent();
     let delay = 0;
     for (const event of pending) {
       timers.push(window.setTimeout(() => { if (!cancelled) play(event); }, delay));

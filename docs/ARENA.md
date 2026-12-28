@@ -87,6 +87,20 @@ Every beat the engine resolves is also recorded as a structured event in `state.
 
 During playback, the cards show the HP and active monster of that moment, the battle log holds the previous lines so it doesn't spoil the outcome, and action buttons stay disabled. Sounds are synthesized with Web Audio (no asset files), and the 🔊/🔇 toggle is remembered per device. `prefers-reduced-motion` turns the animations off.
 
+## เมก้าวิวัฒนาการ
+
+เมื่อสมาชิกที่รองรับอยู่หน้าสนาม จะเห็นชื่อร่าง ธาตุ และโบนัสให้เลือกก่อนใช้ ผู้เล่นแต่ละฝั่งแปลงได้ 1 ครั้งต่อการต่อสู้ ใช้ 1 เทิร์น ฟรี และคงร่างเมื่อสลับตัว คืนร่างเมื่อจบการต่อสู้หรือขึ้นรอบใหม่ของทัวร์นาเมนต์ ร่างและโบนัสอยู่ในผลการต่อสู้เท่านั้น ตัวที่สะสมไว้และเลข Pokédex ใช้ร่างเดิม
+
+รองรับ 10 ร่างจาก Venusaur, Charizard (X/Y), Blastoise, Gengar, Mewtwo (X/Y), Gardevoir และ Lucario (Mega Lucario และ Mega Lucario Z) แสดงชื่อ ธาตุ และออรารอบภาพเดิม ผู้เล่นได้สิทธิ์แปลงร่างทันทีเมื่อตัวในสนามรองรับ เกมต้นฉบับใช้ Mega Stone เป็นไอเทมประกอบการแปลงร่าง [ข้อมูลทางการ](https://legends.pokemon.com/en-us/mega-pokemon)
+
+คำสั่งใช้ endpoint action เดิมโดยส่ง `{ version, action: "MEGA", target }` โดย `target` เป็นลำดับร่างเริ่มจาก 0 หากมีร่างเดียว API จะรับคำสั่งที่ละ `target` ด้วย เซิร์ฟเวอร์ตรวจตา ร่างที่เลือก และสิทธิ์ของทีมจากสถานะการต่อสู้
+
+## สุ่มคนเริ่มและบล็อกตัวละครในห้องดวล
+
+- เมื่อเด็กยืนยันทีมในห้องที่ผู้ปกครองเล่นเอง เซิร์ฟเวอร์สุ่มให้ทั้งสองฝ่ายมีโอกาสเริ่มก่อนเท่ากัน ผลอยู่ใน `state.firstTurn` และบันทึกการต่อสู้ รอบจะเพิ่มเมื่อทั้งสองฝั่งเล่นครบคนละตา
+- ผู้ปกครองเลือกบล็อกได้ 0–5 ตัวในห้องดวล ค้นได้ด้วยชื่อหรือเลข Pokédex เด็กเห็นรายชื่อและเลือกตัวที่ถูกบล็อกไม่ได้ ผู้ปกครองยังใช้ตัวเหล่านั้นในทีมตัวเองได้ และแก้รายการได้จนกว่าเด็กจะยืนยันทีมสำเร็จ
+- ส่ง `blockedCharacterIds` ตอนสร้างห้องหรือใช้ `POST /api/arena/rooms/:code/blocks` พร้อม `version` และรายการใหม่ทั้งหมด Worker ตรวจสิทธิ์ผู้เปิดห้อง รหัสจากแค็ตตาล็อก และบังคับรายการบล็อกเมื่อเด็กส่งทีม
+
 ### Hype
 
 - **Intro:** both teams slide in for a VS reveal, then a 3-2-1 **FIGHT!** countdown, once per room per device (sessionStorage). Actions are locked until it ends

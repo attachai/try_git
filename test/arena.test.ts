@@ -15,7 +15,58 @@ function battle(child = [mon("Charmander", "Fire")], parent = [mon("Bulbasaur", 
   return startBattle(makeTeam(child), makeTeam(parent));
 }
 
+describe("Mega Evolution", () => {
+  const charizard = { ...mon("Charizard", "Fire", "EPIC", "Flying"), external_id: "6", owned_id: "owned-charizard" };
+  const blastoise = { ...mon("Blastoise", "Water"), external_id: "9" };
+
+  it("requires an explicit valid branch and changes using the active fighter's original identity", () => {
+    const initial = battle([charizard]);
+    const original = activeFighter(initial, "CHILD");
+    original.hp -= 4;
+    expect(() => applyAction(initial, "CHILD", "MEGA", steady)).toThrow(ArenaError);
+    expect(() => applyAction(initial, "CHILD", "MEGA", steady, 2)).toThrow(ArenaError);
+    expect(() => applyAction(initial, "PARENT", "MEGA", steady, 0)).toThrow(ArenaError);
+    const x = applyAction(initial, "CHILD", "MEGA", steady, 0);
+    const y = applyAction(initial, "CHILD", "MEGA", steady, 1);
+    expect(activeFighter(x, "CHILD")).toMatchObject({ id: original.id, owned_id: charizard.owned_id, hp: original.hp,
+      name: "Mega Charizard X", type_secondary: "Dragon", stats: { def: Math.round(original.stats.def * 1.20) } });
+    expect(activeFighter(y, "CHILD")).toMatchObject({ name: "Mega Charizard Y", type_secondary: "Flying",
+      stats: { atk: Math.round(original.stats.atk * 1.20) } });
+    expect(x.turn).toBe("PARENT");
+    expect(x.events).toContainEqual(expect.objectContaining({ kind: "mega", move: "Mega Charizard X" }));
+    expect(original.name).toBe("Charizard");
+    expect(() => applyAction(battle(), "CHILD", "MEGA", steady, 0)).toThrow(ArenaError);
+    expect(() => applyAction(initial, "CHILD", "MEGA", steady, 0)).not.toThrow();
+  });
+
+  it("limits each team separately, persists through switches and resets between tournament rounds", () => {
+    let state = battle([charizard, blastoise], [blastoise]);
+    const original = activeFighter(state, "CHILD");
+    state = applyAction(state, "CHILD", "MEGA", steady, 0);
+    state = applyAction(state, "PARENT", "MEGA", steady);
+    expect(activeFighter(state, "PARENT").name).toBe("Mega Blastoise");
+    state = applyAction(state, "CHILD", "SWITCH", steady, 1);
+    state = applyAction(state, "PARENT", "GUARD", steady);
+    expect(() => applyAction(state, "CHILD", "MEGA", steady)).toThrow("ทีมใช้เมก้าวิวัฒนาการไปแล้ว");
+    state = applyAction(state, "CHILD", "SWITCH", steady, 0);
+    expect(activeFighter(state, "CHILD").name).toBe("Mega Charizard X");
+    const next = startNextStage(state, makeTeam([blastoise]));
+    expect(activeFighter(next, "CHILD")).toMatchObject({ name: "Charizard", type_secondary: "Flying", stats: original.stats });
+    expect(applyAction(next, "CHILD", "MEGA", steady, 1).teams.CHILD.fighters[0].name).toBe("Mega Charizard Y");
+  });
+});
+
 describe("arena engine", () => {
+  it.each(["CHILD", "PARENT"] as const)("lets %s open and plays both sides before advancing the round", (first) => {
+    const state = startBattle(makeTeam([mon("Child", "Fire")]), makeTeam([mon("Parent", "Water")]), "CLEAR", undefined, first);
+    const second = first === "CHILD" ? "PARENT" : "CHILD";
+    expect(state.turn).toBe(first);
+    expect(() => applyAction(state, second, "GUARD", steady)).toThrow(ArenaError);
+    const afterFirst = applyAction(state, first, "GUARD", steady);
+    expect(afterFirst).toMatchObject({ round: 1, turn: second });
+    expect(applyAction(afterFirst, second, "GUARD", steady)).toMatchObject({ round: 2, turn: first });
+  });
+
   it("alternates turns, starting with the child", () => {
     let state = battle();
     expect(state.turn).toBe("CHILD");

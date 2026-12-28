@@ -70,6 +70,26 @@ describe('adventure campaign', () => {
     const action = await post(`/runs/${run.id}/action`, { version: 0, action: 'ATTACK' }); expect(action.status).toBe(200);
     expect((await post(`/runs/${run.id}/action`, { version: 0, action: 'ATTACK' })).status).toBe(409);
   });
+  it('lets a new player Mega Evolve a loaner without extra attempts or an owned copy', async () => {
+    const { characters } = await (await get('/roster?stageId=1')).json<{ characters: { pickId: string; external_id?: string; type_primary: string; loan: boolean }[] }>();
+    const charizard = characters.find(mon => mon.external_id === '6' && mon.loan);
+    expect(charizard).toBeDefined();
+    const started = await post('/start', { stageId: 1, team: [charizard!.pickId, characters.find(mon => mon.type_primary === 'Electric')!.pickId] });
+    expect(started.status).toBe(201);
+    const { run } = await started.json<{ run: { id: string; version: number } }>();
+    const endpoint = `/runs/${run.id}/action`;
+    expect((await post(endpoint, { version: run.version, action: 'MEGA' })).status).toBe(409);
+    const response = await post(endpoint, { version: run.version, action: 'MEGA', target: 1 });
+    expect(response.status).toBe(200);
+    const { run: transformed } = await response.json<{ run: { version: number; state: ReturnType<typeof startBattle> } }>();
+    expect(transformed.state.teams.CHILD.fighters[0]).toMatchObject({ name: 'Mega Charizard Y', type_secondary: 'Flying' });
+    expect((await post(endpoint, { version: run.version, action: 'MEGA', target: 0 })).status).toBe(409);
+    expect((await post(endpoint, { version: transformed.version, action: 'MEGA', target: 0 })).status).toBe(409);
+    const resumed = await (await get()).json<{ used: number; active: { state: ReturnType<typeof startBattle> } }>();
+    expect(resumed.used).toBe(1);
+    expect(resumed.active.state.teams.CHILD.fighters[0].name).toBe('Mega Charizard Y');
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM child_characters WHERE child_id = 'ad-child'").first('n')).toBe(0);
+  });
   it('finishes through the action API and commits progress with the battle', async () => {
     const { run } = await (await start()).json<{ run: { id: string } }>();
     const row = await env.DB.prepare('SELECT state FROM adventure_runs WHERE id = ?').bind(run.id).first<{ state: string }>();

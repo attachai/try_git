@@ -8,6 +8,7 @@ import { BattleCommands, BattleLog, BattleSoundToggle, BattleStatus } from './ar
 import { usePlayback } from './arena/usePlayback';
 import { TYPE_INFO } from '../../shared/types';
 import { TypeBadges } from './TypeBadge';
+import MegaBadge from './MegaBadge';
 
 const typeLabel = (type: string) => `${TYPE_INFO[type]?.icon ?? ''} ${TYPE_INFO[type]?.th ?? type}`;
 const starsLabel = (stars: number) => '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -210,7 +211,14 @@ export default function Adventure({ childName, onBack }: { childName: string; on
       {loadingRoster ? <p role="status">กำลังเตรียมเพื่อนร่วมทีม…</p> : <div className="adventure-roster">{roster.map(mon => {
         const selected = picks.includes(mon.pickId);
         const duplicate = !selected && team.some(other => other.id === mon.id);
-        return <button key={mon.pickId} aria-pressed={selected} className={selected ? 'selected' : ''} disabled={stage.id > profile.cleared + 1 || duplicate || !selected && picks.length >= 3} onClick={() => select(mon)}><span className="adventure-loan">{mon.loan ? '🤝 ให้ยืม' : '🎒 ของเรา'}</span><img src={mon.image_url} alt="" loading="lazy" /><strong>{mon.name}</strong><TypeBadges primary={mon.type_primary} secondary={mon.type_secondary} iconOnly /><small>Lv.{mon.level}{selected ? ' · ✓ เลือกแล้ว' : ''}</small></button>;
+        return <button key={mon.pickId} aria-pressed={selected} className={selected ? 'selected' : ''} disabled={stage.id > profile.cleared + 1 || duplicate || !selected && picks.length >= 3} onClick={() => select(mon)}>
+          <span className="adventure-loan">{mon.loan ? '🤝 ให้ยืม' : '🎒 ของเรา'}</span>
+          <img src={mon.image_url} alt="" loading="lazy" />
+          <strong>{mon.name}</strong>
+          <TypeBadges primary={mon.type_primary} secondary={mon.type_secondary} iconOnly />
+          <MegaBadge externalId={mon.external_id} />
+          <small>Lv.{mon.level}{selected ? ' · ✓ เลือกแล้ว' : ''}</small>
+        </button>;
       })}</div>}
       <div className="adventure-start"><p>{stage.id > profile.cleared + 1 ? '🔒 ผ่านด่านก่อนหน้าเพื่อเปิดเส้นทางนี้' : !remaining ? '🌙 วันนี้ครบโควตาแล้ว กลับมาพรุ่งนี้นะ' : missing.length ? 'ยังขาดธาตุ ' + missing.map(typeLabel).join(' และ ') : '✅ ทีมพร้อมแล้ว! ' + team.map(mon => mon.name).join(' · ')}</p><button className="primary" disabled={busy || loadingRoster || !remaining || !picks.length || missing.length > 0 || stage.id > profile.cleared + 1} onClick={() => void perform(start)}>{busy ? 'กำลังเข้าสนาม…' : 'เข้าสนาม · ใช้ 1 ครั้ง →'}</button></div>
     </section>

@@ -40,7 +40,7 @@ export const STAGES = REGIONS.flatMap((region, r) => FIELDS.map((field, i) => ({
   xp: 40 + r * 10 + (i === 14 ? 60 : i === 4 || i === 9 ? 20 : 0),
 })));
 export type AdventureStage = typeof STAGES[number];
-export type AdventureMonster = { id: string; pickId: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null; level: number; loan: boolean };
+export type AdventureMonster = { id: string; external_id?: string | null; pickId: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null; level: number; loan: boolean };
 export type AdventureRun = { id: string; stage_id: number; state: BattleState; version: number; status: 'BATTLE' | 'FINISHED' | 'ABANDONED'; stars: number; xp: number };
 export type AdventureView = { cleared: number; xp: number; used: number; day: string; resetsAt: string; records: { stage_id: number; stars: number }[]; active: AdventureRun | null };
 export function missingTypes(required: string[], team: { type_primary: string; type_secondary: string | null }[]) {

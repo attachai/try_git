@@ -4,7 +4,7 @@ import { error, json, readJson } from "../lib/http";
 import { getSessionUser, type SessionUser } from "../lib/session";
 import { thaiDay } from "./quests";
 import {
-  aiTurn, applyAction, ArenaError, EMOTES, ITEMS, makeTeam, mvp, parentLevelFor, rollWeather, startBattle, startNextStage, tallyOf,
+  aiTurn, applyAction, ARENA_BLOCK_LIMIT, ArenaError, EMOTES, ITEMS, makeTeam, mvp, parentLevelFor, rollWeather, startBattle, startNextStage, tallyOf,
   THEME_KINDS, THEMES, WEATHER_KINDS, type ItemKind, type ThemeKind, type WeatherKind,
   type BattleState, type Rng, type Side,
 } from "../../shared/arena";
@@ -32,6 +32,9 @@ export const EMOTES_KEPT = 10;
 export const EMOTE_COOLDOWN_MS = 1000;
 const OPEN_STATUSES = "('WAITING','PICKING','BATTLE')";
 
+const blockedIdsSchema = z.array(z.string().min(1)).max(ARENA_BLOCK_LIMIT)
+  .refine((ids) => new Set(ids).size === ids.length);
+const blocksSchema = z.object({ version: z.number().int().min(0), blockedCharacterIds: blockedIdsSchema });
 const createSchema = z.object({
   difficulty: z.enum(["EASY", "NORMAL", "HARD"]),
   theme: z.enum(["VOLCANO", "BEACH", "FOREST", "SNOWPEAK", "SPACE", "STADIUM", "RANDOM"] satisfies (ThemeKind | "RANDOM")[]).optional(),
@@ -40,6 +43,7 @@ const createSchema = z.object({
   mode: z.enum(["DUEL", "TOURNAMENT"]).optional(),
   // A duel team the parent picked, in fighting order; omitted means a random team.
   parentTeam: z.array(z.string().min(1)).min(1).max(PARENT_TEAM_SIZE).optional(),
+  blockedCharacterIds: blockedIdsSchema.optional(),
 });
 const teamSchema = z.object({
   childCharacterIds: z.array(z.string().min(1)).min(1).max(3),
@@ -48,11 +52,11 @@ const teamSchema = z.object({
 const emoteSchema = z.object({ emoji: z.enum(EMOTES) });
 const actionSchema = z.object({
   version: z.number().int().min(0),
-  action: z.enum(["ATTACK", "SPECIAL", "GUARD", "ULTIMATE", "SWITCH", "ITEM"]),
+  action: z.enum(["ATTACK", "SPECIAL", "GUARD", "ULTIMATE", "SWITCH", "ITEM", "MEGA"]),
   target: z.number().int().min(0).max(2).optional(),
 });
 
-type CharacterInfo = { id: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
+type CharacterInfo = { id: string; external_id?: string | null; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
 type Room = {
   id: string; code: string; parent_user_id: string; child_id: string | null;
   difficulty: keyof typeof DIFFICULTY; prize: number; auto_parent: number;
@@ -61,6 +65,7 @@ type Room = {
   winner: Side | null; reward_points: number; xp_awards: string | null;
   emotes: string | null; emote_seq: number; weather: WeatherKind | null; theme: ThemeKind | null;
   mode: "DUEL" | "TOURNAMENT"; stage: number; stage_teams: string | null; results: string | null;
+  blocked_characters: string;
 };
 type Results = {
   rp: { before: number; after: number; delta: number; limited: boolean };
@@ -94,6 +99,18 @@ async function childCanJoin(env: Env, parentUserId: string, childId: string) {
   ).bind(childId, parentUserId).first();
 }
 
+const readBlocked = (room: Room) => JSON.parse(room.blocked_characters) as CharacterInfo[];
+
+function blockedList(ids: string[], catalog: CharacterInfo[]) {
+  const selected: CharacterInfo[] = [];
+  for (const id of ids) {
+    const monster = catalog.find((character) => character.id === id);
+    if (!monster) return null;
+    selected.push(monster);
+  }
+  return selected;
+}
+
 async function view(env: Env, room: Room, side: Side) {
   const names = await env.DB.prepare(
     `SELECT (SELECT display_name FROM users WHERE id = ?) AS parent_name,
@@ -121,6 +138,7 @@ async function view(env: Env, room: Room, side: Side) {
       stage: room.stage,
     },
     parent_team: JSON.parse(room.parent_team) as CharacterInfo[],
+    blocked_characters: readBlocked(room),
     stage_teams: room.stage_teams ? JSON.parse(room.stage_teams) as CharacterInfo[][] : null,
     results: room.results && room.results !== "{}" ? JSON.parse(room.results) as Results : null,
     state,
@@ -468,6 +486,8 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     if (!parsed.success) return error(400, "INVALID_REQUEST", "Invalid room settings.");
     const tournament = parsed.data.mode === "TOURNAMENT";
     const picks = parsed.data.parentTeam;
+    const blockedIds = parsed.data.blockedCharacterIds ?? [];
+    if (tournament && blockedIds.length) return error(400, "INVALID_BLOCKS", "การบล็อกตัวละครใช้ได้ในห้องดวล");
     if (picks && (tournament || new Set(picks).size !== picks.length)) {
       return error(400, "INVALID_TEAM", tournament ? "ทัวร์นาเมนต์สุ่มทีมให้อัตโนมัติ" : "เลือกตัวที่ไม่ซ้ำกัน");
     }
@@ -475,8 +495,10 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     // A tournament's difficulty picks every round's opponents; the room keeps the chosen difficulty.
     const levels = tournament ? TOURNAMENT_LEVELS[parsed.data.difficulty].map((round) => round.pool) : [parsed.data.difficulty];
     const all = await env.DB.prepare(
-      "SELECT id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
+      "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
     ).all<CharacterInfo>();
+    const blocked = blockedList(blockedIds, all.results);
+    if (!blocked) return error(400, "INVALID_BLOCKS", "มีโปเกมอนในรายการบล็อกที่ไม่มีในเกม");
     const used = new Set<string>();
     const allowedFor = (level: keyof typeof DIFFICULTY) =>
       all.results.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
@@ -509,10 +531,10 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
       const id = crypto.randomUUID();
       try {
         await env.DB.prepare(
-          `INSERT INTO arena_rooms (id, code, parent_user_id, difficulty, prize, auto_parent, status, parent_team, weather, theme, mode, stage_teams)
-           VALUES (?, ?, ?, ?, ?, ?, 'WAITING', ?, ?, ?, ?, ?)`,
+          `INSERT INTO arena_rooms (id, code, parent_user_id, difficulty, prize, auto_parent, status, parent_team, weather, theme, mode, stage_teams, blocked_characters)
+           VALUES (?, ?, ?, ?, ?, ?, 'WAITING', ?, ?, ?, ?, ?, ?)`,
         ).bind(id, code, user.id, parsed.data.difficulty, parsed.data.prize, parsed.data.autoParent || tournament ? 1 : 0, JSON.stringify(team), weather, theme,
-          tournament ? "TOURNAMENT" : "DUEL", tournament ? JSON.stringify(teams) : null).run();
+          tournament ? "TOURNAMENT" : "DUEL", tournament ? JSON.stringify(teams) : null, JSON.stringify(blocked)).run();
       } catch (cause) {
         const message = cause instanceof Error ? cause.message : String(cause);
         if (message.includes("UNIQUE constraint failed")) continue;
@@ -527,12 +549,14 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
   // Every monster a parent may put in a duel team at this difficulty.
   if (pathname === "/api/arena/characters" && request.method === "GET") {
     if (user.role !== "PARENT") return error(403, "FORBIDDEN", "Parent role required.");
-    const level = new URL(request.url).searchParams.get("difficulty") ?? "NORMAL";
-    if (!(level in DIFFICULTY)) return error(400, "INVALID_REQUEST", "Unknown difficulty.");
-    const rarities = DIFFICULTY[level as keyof typeof DIFFICULTY].rarities;
+    const params = new URL(request.url).searchParams;
+    const level = params.get("difficulty") ?? "NORMAL";
+    const forBlocking = params.get("purpose") === "block";
+    if (!Object.hasOwn(DIFFICULTY, level)) return error(400, "INVALID_REQUEST", "Unknown difficulty.");
+    const rarities = forBlocking ? [] : DIFFICULTY[level as keyof typeof DIFFICULTY].rarities;
     const result = await env.DB.prepare(
-      `SELECT id, name, image_url, rarity, type_primary, type_secondary FROM characters
-       WHERE is_active = 1 AND rarity IN (${rarities.map(() => "?").join(",")})
+      `SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters
+       WHERE is_active = 1 ${forBlocking ? "" : `AND rarity IN (${rarities.map(() => "?").join(",")})`}
        ORDER BY CAST(external_id AS INTEGER) ASC, name ASC`,
     ).bind(...rarities).all<CharacterInfo>();
     return json({ characters: result.results });
@@ -560,7 +584,7 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     return json(room ? await view(env, room, user.role === "PARENT" ? "PARENT" : "CHILD") : { room: null });
   }
 
-  const match = pathname.match(/^\/api\/arena\/rooms\/(\d{4})(?:\/(join|team|action|cancel|emote|next))?$/);
+  const match = pathname.match(/^\/api\/arena\/rooms\/(\d{4})(?:\/(join|team|action|cancel|emote|next|blocks))?$/);
   if (!match) return null;
   const [, code, verb] = match;
   const room = await loadRoom(env, code);
@@ -606,6 +630,28 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     return json(await view(env, (await loadRoom(env, code))!, side));
   }
 
+  if (verb === "blocks") {
+    if (side !== "PARENT") return error(403, "FORBIDDEN", "เฉพาะผู้ปกครองที่เปิดห้องตั้งรายการบล็อกได้");
+    if (room.mode !== "DUEL" || (room.status !== "WAITING" && room.status !== "PICKING")) {
+      return error(409, "BLOCKS_CLOSED", "แก้รายการบล็อกได้ก่อนเริ่มดวล");
+    }
+    const parsed = blocksSchema.safeParse(await readJson<unknown>(request));
+    if (!parsed.success) return error(400, "INVALID_BLOCKS", "เลือกบล็อกได้ไม่เกิน 5 ตัว และต้องไม่ซ้ำกัน");
+    const { blockedCharacterIds: ids, version } = parsed.data;
+    if (version !== room.version) return error(409, "STALE", "ห้องมีการเปลี่ยนแปลง กรุณาลองอีกครั้ง");
+    const catalog = ids.length ? (await env.DB.prepare(
+      `SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters
+       WHERE is_active = 1 AND id IN (${ids.map(() => "?").join(",")})`,
+    ).bind(...ids).all<CharacterInfo>()).results : [];
+    const blocked = blockedList(ids, catalog);
+    if (!blocked) return error(400, "INVALID_BLOCKS", "มีโปเกมอนในรายการบล็อกที่ไม่มีในเกม");
+    const result = await env.DB.prepare(
+      "UPDATE arena_rooms SET blocked_characters = ?, version = version + 1 WHERE id = ? AND version = ?",
+    ).bind(JSON.stringify(blocked), room.id, version).run();
+    if (!result.meta.changes) return error(409, "STALE", "ห้องมีการเปลี่ยนแปลง กรุณาลองอีกครั้ง");
+    return json(await view(env, (await loadRoom(env, code))!, side));
+  }
+
   if (verb === "team") {
     if (side !== "CHILD" || room.status !== "PICKING") return error(409, "NOT_PICKING", "ตอนนี้เลือกทีมไม่ได้");
     const parsed = teamSchema.safeParse(await readJson<unknown>(request));
@@ -614,11 +660,14 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     }
     const ids = parsed.data.childCharacterIds;
     const owned = await env.DB.prepare(
-      `SELECT cc.id AS owned_id, cc.level, c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
+      `SELECT cc.id AS owned_id, cc.level, c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
        FROM child_characters cc JOIN characters c ON c.id = cc.character_id
        WHERE cc.child_id = ? AND cc.status = 'OWNED' AND cc.id IN (${ids.map(() => "?").join(",")})`,
     ).bind(room.child_id, ...ids).all<CharacterInfo & { owned_id: string; level: number }>();
     if (owned.results.length !== ids.length) return error(400, "INVALID_TEAM", "เลือกได้เฉพาะตัวใน Collection");
+    const blocked = readBlocked(room);
+    const blockedPick = blocked.find((monster) => owned.results.some((candidate) => candidate.id === monster.id));
+    if (blockedPick) return error(409, "CHARACTER_BLOCKED", blockedPick.name + " ถูกบล็อกในห้องนี้ ลองเลือกตัวอื่นนะ");
     const ordered = ids.map((id) => owned.results.find((row) => row.owned_id === id)!);
 
     const firstRound = room.mode === "TOURNAMENT" ? TOURNAMENT_LEVELS[room.difficulty][0] : null;
@@ -630,7 +679,8 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     const weather = room.weather && (WEATHER_KINDS as string[]).includes(room.weather) ? room.weather : "CLEAR";
     const theme = room.theme && (THEME_KINDS as string[]).includes(room.theme) ? room.theme : undefined;
     const scale = firstRound?.scale ?? DIFFICULTY[room.difficulty].scale;
-    const state = startBattle(childTeam, makeTeam(parentTeam, scale), weather, theme);
+    const firstTurn = room.mode === "DUEL" && !room.auto_parent ? (rng() < 0.5 ? "CHILD" : "PARENT") : undefined;
+    const state = startBattle(childTeam, makeTeam(parentTeam, scale), weather, theme, firstTurn);
     if (!(await saveState(env, room, state))) return error(409, "STALE", "มีการเปลี่ยนแปลง ลองใหม่อีกครั้ง");
     return json(await view(env, (await loadRoom(env, code))!, side));
   }
