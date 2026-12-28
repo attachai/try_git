@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { error, json } from "../lib/http";
 import { getSessionUser } from "../lib/session";
+import { getActiveCatalog } from "../lib/catalog-cache";
 import { thaiDay } from "./quests";
 
 export const GACHA_PRICE = 400;
@@ -12,17 +13,18 @@ export const GACHA_WEIGHTS: Record<string, number> = { COMMON: 55, RARE: 35, EPI
 type PoolCharacter = { id: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
 
 // Shop characters (price > 0) the child doesn't currently own. Evolved forms stay evolution-only.
-async function pool(env: Env, childId: string) {
-  const result = await env.DB.prepare(
-    `SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
-     FROM characters c
-     WHERE c.is_active = 1 AND c.price > 0
-       AND NOT EXISTS (
-         SELECT 1 FROM child_characters cc
-         WHERE cc.child_id = ? AND cc.character_id = c.id AND cc.status = 'OWNED'
-       )`,
-  ).bind(childId).all<PoolCharacter>();
-  return result.results;
+async function pool(env: Env, childId: string): Promise<PoolCharacter[]> {
+  const [catalog, ownedRows] = await Promise.all([
+    getActiveCatalog(env),
+    env.DB.prepare("SELECT character_id FROM child_characters WHERE child_id = ? AND status = 'OWNED'")
+      .bind(childId).all<{ character_id: string }>(),
+  ]);
+  const owned = new Set(ownedRows.results.map((r) => r.character_id));
+  return catalog.characters
+    .filter((c) => c.price > 0 && !owned.has(c.id))
+    .map(({ id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, name, image_url, rarity, type_primary, type_secondary,
+    }));
 }
 
 function odds(characters: PoolCharacter[]) {

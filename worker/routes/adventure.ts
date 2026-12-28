@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Env } from '../types';
 import { getSessionUser } from '../lib/session';
+import { getActiveCatalog } from '../lib/catalog-cache';
 import { error, json, readJson } from '../lib/http';
 import { battleActionSchema } from '../lib/battle-action';
 import { thaiDay } from './quests';
@@ -17,36 +18,55 @@ const actionSchema = battleActionSchema.refine(({ action }) => action !== 'ITEM'
 const decode = (row: Row): AdventureRun => ({ id: row.id, stage_id: row.stage_id, state: JSON.parse(row.state), version: row.version, status: row.status, stars: row.stars, xp: row.xp });
 async function roster(env: Env, childId: string, stageId: number) {
   const stage = STAGES[stageId - 1];
-  const [owned, progress, megaLoans] = await Promise.all([
-    env.DB.prepare(`SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, cc.level, cc.id AS pickId
-      FROM child_characters cc JOIN characters c ON c.id = cc.character_id WHERE cc.child_id = ? AND cc.status = 'OWNED' AND c.is_active = 1`).bind(childId).all<Monster & { pickId: string }>(),
+  const [owned, progress, catalog] = await Promise.all([
+    env.DB.prepare(`SELECT cc.character_id, cc.level, cc.id AS pickId
+      FROM child_characters cc WHERE cc.child_id = ? AND cc.status = 'OWNED'`).bind(childId).all<{ character_id: string; level: number; pickId: string }>(),
     env.DB.prepare('SELECT cleared FROM adventure_progress WHERE child_id = ?').bind(childId).first<{ cleared: number }>(),
-    // Free practice with several Mega branches, including an Electric loan for stage 1.
-    env.DB.prepare(`SELECT id, external_id, name, image_url, 'COMMON' AS rarity, type_primary, type_secondary
-      FROM characters WHERE external_id IN ('6', '26', '978') AND is_active = 1
-      ORDER BY CAST(external_id AS INTEGER), id`).all<CatalogMonster>(),
+    getActiveCatalog(env),
   ]);
   const level = Math.min(10, 1 + Math.floor((progress?.cleared ?? 0) / 15));
-  // For each type, prefer the matching primary type and rarity, then fall back to any match.
-  const loanRarities = (progress?.cleared ?? 0) >= 75 ? ['EPIC'] : (progress?.cleared ?? 0) >= 30 ? ['RARE', 'EPIC'] : ['COMMON', 'RARE'];
+  const loanRarities = new Set((progress?.cleared ?? 0) >= 75 ? ['EPIC'] : (progress?.cleared ?? 0) >= 30 ? ['RARE', 'EPIC'] : ['COMMON', 'RARE']);
   const loanTypes = [...new Set([...stage.requiredTypes, 'Electric', 'Water', 'Grass', 'Fire'])];
-  const loans = await env.DB.prepare(`SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
-    FROM json_each(?) AS needed
-    JOIN characters c ON c.id = COALESCE(
-      (SELECT candidate.id FROM characters candidate
-       WHERE candidate.is_active = 1 AND candidate.type_primary = needed.value
-         AND candidate.rarity IN (SELECT value FROM json_each(?))
-       ORDER BY candidate.price DESC, candidate.id LIMIT 1),
-      (SELECT candidate.id FROM characters candidate
-       WHERE candidate.is_active = 1 AND (candidate.type_primary = needed.value OR candidate.type_secondary = needed.value)
-       ORDER BY candidate.price DESC, candidate.id LIMIT 1)
-    )
-    ORDER BY needed.key`).bind(JSON.stringify(loanTypes), JSON.stringify(loanRarities)).all<CatalogMonster>();
-  const unique = new Map(loans.results.map(mon => [mon.id, mon]));
-  for (const loan of megaLoans.results) if (!unique.has(loan.id)) unique.set(loan.id, loan);
+
+  // Sort once by price DESC, id ASC for deterministic loan selection matching previous SQL.
+  const byPriceDesc = [...catalog.characters].sort((a, b) => b.price - a.price || a.id.localeCompare(b.id));
+  const unique = new Map<string, CatalogMonster>();
+  for (const needed of loanTypes) {
+    const pick = byPriceDesc.find((c) => c.type_primary === needed && loanRarities.has(c.rarity))
+      ?? byPriceDesc.find((c) => c.type_primary === needed || c.type_secondary === needed);
+    if (pick && !unique.has(pick.id)) {
+      unique.set(pick.id, {
+        id: pick.id, external_id: pick.external_id, name: pick.name, image_url: pick.image_url,
+        rarity: pick.rarity, type_primary: pick.type_primary, type_secondary: pick.type_secondary,
+      });
+    }
+  }
+  // Free practice with several Mega branches, including an Electric loan for stage 1.
+  const megaIds = new Set(['6', '26', '978']);
+  for (const c of catalog.characters) {
+    if (c.external_id && megaIds.has(c.external_id) && !unique.has(c.id)) {
+      unique.set(c.id, {
+        id: c.id, external_id: c.external_id, name: c.name, image_url: c.image_url,
+        rarity: 'COMMON', type_primary: c.type_primary, type_secondary: c.type_secondary,
+      });
+    }
+  }
+
+  const ownedMonsters = owned.results
+    .map((row) => {
+      const c = catalog.byId.get(row.character_id);
+      if (!c) return null;
+      return {
+        id: c.id, external_id: c.external_id, name: c.name, image_url: c.image_url,
+        rarity: c.rarity, type_primary: c.type_primary, type_secondary: c.type_secondary,
+        level: row.level, pickId: 'owned:' + row.pickId, loan: false,
+      };
+    })
+    .filter((m): m is NonNullable<typeof m> => m !== null);
+
   return [
-    ...owned.results.map(mon => ({ ...mon, pickId: 'owned:' + mon.pickId, loan: false })),
-    ...Array.from(unique.values(), mon => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true })),
+    ...ownedMonsters,
+    ...Array.from(unique.values(), (mon) => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true })),
   ];
 }
 async function view(env: Env, childId: string) {
@@ -87,10 +107,11 @@ export async function adventureRoutes(request: Request, env: Env, pathname: stri
     const selected = team as AdventureMonster[];
     if (missingTypes(stage.requiredTypes, selected).length) return error(400, 'MISSING_TYPE', 'ทีมยังไม่มีธาตุที่สนามกำหนด');
     if (new Set(selected.map(mon => mon.id)).size !== selected.length) return error(400, 'DUPLICATE_SPECIES', 'เลือกโปเกมอนต่างตัวกันนะ');
-    const candidates = await env.DB.prepare(`SELECT id, name, image_url, rarity, type_primary, type_secondary FROM characters
-      WHERE is_active = 1 AND (type_primary = ? OR type_secondary = ?) ORDER BY price DESC, id`)
-      .bind(stage.enemyType, stage.enemyType).all<CatalogMonster>();
-    const pool = candidates.results.filter(mon => typeMultiplier(stage.requiredTypes[0], mon) > 1);
+    const catalog = await getActiveCatalog(env);
+    const candidates = catalog.characters
+      .filter((c) => c.type_primary === stage.enemyType || c.type_secondary === stage.enemyType)
+      .sort((a, b) => b.price - a.price || a.id.localeCompare(b.id));
+    const pool = candidates.filter((mon) => typeMultiplier(stage.requiredTypes[0], mon) > 1);
     if (!pool.length) return error(409, 'NO_OPPONENTS', 'สนามกำลังเตรียมคู่แข่ง ลองอีกครั้งภายหลัง');
     const shuffled = [...pool].sort(() => rng() - 0.5);
     const enemies = Array.from({ length: stage.enemyCount }, (_, i) => ({ ...shuffled[i % shuffled.length], rarity: stage.region < 2 ? 'COMMON' : stage.region < 5 ? 'RARE' : 'EPIC', level: stage.enemyLevel }));

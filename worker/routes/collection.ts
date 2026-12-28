@@ -3,6 +3,7 @@ import type { EvolutionOption } from "../../shared/types";
 import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
 import { getSessionUser } from "../lib/session";
+import { getActiveCatalog } from "../lib/catalog-cache";
 
 const characterActionSchema = z.object({
   characterId: z.string().min(1),
@@ -39,39 +40,53 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
   if (!child) return error(404, "CHILD_NOT_FOUND", "Child profile not found.");
 
   if (pathname === "/api/collection" && request.method === "GET") {
-    const result = await env.DB.prepare(
-      `SELECT cc.id AS child_character_id, cc.acquired_at, cc.acquisition_type, cc.level, cc.xp,
-              c.id AS character_id, c.external_id, c.name, c.slug, c.type_primary, c.type_secondary,
-              c.image_url, c.rarity,
-              (SELECT json_group_array(json_object(
-                 'id', id, 'name', name, 'image_url', image_url, 'rarity', rarity,
-                 'type_primary', type_primary, 'type_secondary', type_secondary,
-                 'cost', point_cost, 'via_form', via_form
-               )) FROM (
-                 SELECT target.id, target.name, target.image_url, target.rarity,
-                        target.type_primary, target.type_secondary, ep.point_cost, ep.via_form
-                 FROM evolution_paths ep JOIN characters target ON target.id = ep.to_character_id
-                 WHERE ep.from_character_id = c.id AND c.is_active = 1 AND target.is_active = 1
-                 ORDER BY CAST(target.external_id AS INTEGER), target.id
-               )) AS options_json
-       FROM child_characters cc
-       JOIN characters c ON c.id = cc.character_id
-       WHERE cc.child_id = ? AND cc.status = 'OWNED'
-       ORDER BY cc.acquired_at DESC`,
-    ).bind(child.id).all<{ options_json: string }>();
+    const [catalog, ownedRows] = await Promise.all([
+      getActiveCatalog(env),
+      env.DB.prepare(
+        `SELECT id AS child_character_id, character_id, acquired_at, acquisition_type, level, xp
+         FROM child_characters
+         WHERE child_id = ? AND status = 'OWNED'
+         ORDER BY acquired_at DESC`,
+      ).bind(child.id).all<{
+        child_character_id: string;
+        character_id: string;
+        acquired_at: string;
+        acquisition_type: string;
+        level: number;
+        xp: number;
+      }>(),
+    ]);
 
-    const collection = result.results.map(({ options_json, ...item }) => {
-      const evolution_options = JSON.parse(options_json) as EvolutionOption[];
-      const single = evolution_options.length === 1 ? evolution_options[0] : null;
-      return {
-        ...item,
-        evolution_options,
-        to_character_id: single?.id ?? null,
-        evolution_cost: single?.cost ?? null,
-        evolution_name: single?.name ?? null,
-        evolution_image_url: single?.image_url ?? null,
-      };
-    });
+    const collection = ownedRows.results
+      .map((row) => {
+        const c = catalog.byId.get(row.character_id);
+        if (!c) return null;
+        const evolution_options: EvolutionOption[] = (catalog.evolutionsByFrom.get(c.id) ?? []).map(
+          ({ from_character_id: _from, ...option }) => option,
+        );
+        const single = evolution_options.length === 1 ? evolution_options[0] : null;
+        return {
+          child_character_id: row.child_character_id,
+          acquired_at: row.acquired_at,
+          acquisition_type: row.acquisition_type,
+          level: row.level,
+          xp: row.xp,
+          character_id: c.id,
+          external_id: c.external_id,
+          name: c.name,
+          slug: c.slug,
+          type_primary: c.type_primary,
+          type_secondary: c.type_secondary,
+          image_url: c.image_url,
+          rarity: c.rarity,
+          evolution_options,
+          to_character_id: single?.id ?? null,
+          evolution_cost: single?.cost ?? null,
+          evolution_name: single?.name ?? null,
+          evolution_image_url: single?.image_url ?? null,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
     return json({ child, collection });
   }
 

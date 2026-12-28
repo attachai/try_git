@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
 import { getSessionUser, type SessionUser } from "../lib/session";
+import { getActiveCatalog } from "../lib/catalog-cache";
 import { thaiDay } from "./quests";
 import { EMOTES, parentLevelFor, rollWeather, THEME_KINDS, THEMES, WEATHER_KINDS, type ThemeKind, type WeatherKind } from "../../shared/arena";
 import { addXp, LEVEL_MAX } from "../../shared/battle";
@@ -132,22 +133,23 @@ async function view(env: Env, room: RaidRoom, side: RaidPlayer) {
 }
 
 async function selectLoaners(env: Env): Promise<(CharacterInfo & { pickId: string; loan: true })[]> {
-  const all = await env.DB.prepare(
-    `SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary
-     FROM characters WHERE is_active = 1 AND rarity IN ('COMMON', 'RARE')
-     ORDER BY CAST(external_id AS INTEGER) ASC, name ASC`,
-  ).all<CharacterInfo>();
+  const catalog = await getActiveCatalog(env);
+  const eligible = catalog.characters
+    .filter((c) => c.rarity === "COMMON" || c.rarity === "RARE")
+    .map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, external_id, name, image_url, rarity, type_primary, type_secondary,
+    }));
   const picked: (CharacterInfo & { pickId: string; loan: true })[] = [];
   const used = new Set<string>();
   for (const type of LOANER_TYPES) {
-    const candidate = all.results.find((c) => c.type_primary === type && !used.has(c.id));
+    const candidate = eligible.find((c) => c.type_primary === type && !used.has(c.id));
     if (candidate) {
       used.add(candidate.id);
       picked.push({ ...candidate, pickId: "loan:" + candidate.id, loan: true });
     }
   }
   if (picked.length < 2) {
-    for (const candidate of all.results) {
+    for (const candidate of eligible) {
       if (used.has(candidate.id)) continue;
       used.add(candidate.id);
       picked.push({ ...candidate, pickId: "loan:" + candidate.id, loan: true });
@@ -245,13 +247,12 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
     const level = (new URL(request.url).searchParams.get("difficulty") ?? "NORMAL") as RaidDifficulty;
     if (!Object.hasOwn(RAID_DIFFICULTY, level)) return error(400, "INVALID_REQUEST", "Unknown difficulty.");
     const rarities = RAID_DIFFICULTY[level].rarities;
-    const all = await env.DB.prepare(
-      `SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary
-       FROM characters WHERE is_active = 1
-       ORDER BY CAST(external_id AS INTEGER) ASC, name ASC`,
-    ).all<CharacterInfo>();
-    const preferred = all.results.filter((c) => rarities.includes(c.rarity) || gigantamaxFormsFor(c.external_id).length > 0);
-    const pool = preferred.length > 0 ? preferred : all.results;
+    const catalog = await getActiveCatalog(env);
+    const allChars: CharacterInfo[] = catalog.characters.map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, external_id, name, image_url, rarity, type_primary, type_secondary,
+    }));
+    const preferred = allChars.filter((c) => rarities.includes(c.rarity) || gigantamaxFormsFor(c.external_id).length > 0);
+    const pool = preferred.length > 0 ? preferred : allChars;
     // Put Gigantamax-capable and higher rarity bosses first for fun discovery.
     pool.sort((a, b) => {
       const ag = gigantamaxFormsFor(a.external_id).length > 0 ? 1 : 0;
@@ -276,33 +277,34 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
       return error(400, "INVALID_TEAM", "เลือกโปเกมอนที่ไม่ซ้ำกัน");
     }
 
-    const all = await env.DB.prepare(
-      "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
-    ).all<CharacterInfo>();
-    if (all.results.length === 0) return error(409, "NO_CHARACTERS", "No characters available.");
+    const catalog = await getActiveCatalog(env);
+    const allChars: CharacterInfo[] = catalog.characters.map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, external_id, name, image_url, rarity, type_primary, type_secondary,
+    }));
+    if (allChars.length === 0) return error(409, "NO_CHARACTERS", "No characters available.");
 
     let boss: CharacterInfo | undefined;
     if (bossId) {
-      boss = all.results.find((c) => c.id === bossId);
+      boss = allChars.find((c) => c.id === bossId);
       if (!boss) return error(400, "INVALID_BOSS", "ไม่พบบอสที่เลือก");
     } else {
       const spec = RAID_DIFFICULTY[difficulty];
-      const gmaxPool = all.results.filter((c) => gigantamaxFormsFor(c.external_id).length > 0);
-      const rarityPool = all.results.filter((c) => spec.rarities.includes(c.rarity));
+      const gmaxPool = allChars.filter((c) => gigantamaxFormsFor(c.external_id).length > 0);
+      const rarityPool = allChars.filter((c) => spec.rarities.includes(c.rarity));
       const pool = difficulty === "HARD" && rarityPool.length > 0
         ? rarityPool
-        : gmaxPool.length > 0 && rng() < 0.7 ? gmaxPool : (rarityPool.length > 0 ? rarityPool : all.results);
-      boss = pool[Math.floor(rng() * pool.length)] ?? all.results[0];
+        : gmaxPool.length > 0 && rng() < 0.7 ? gmaxPool : (rarityPool.length > 0 ? rarityPool : allChars);
+      boss = pool[Math.floor(rng() * pool.length)] ?? allChars[0];
     }
 
     let parentTeam: CharacterInfo[];
     if (picks) {
-      const chosen = picks.map((id) => all.results.find((c) => c.id === id));
+      const chosen = picks.map((id) => allChars.find((c) => c.id === id));
       if (chosen.some((c) => !c)) return error(400, "INVALID_TEAM", "มีโปเกมอนที่ไม่มีในเกม");
       parentTeam = chosen as CharacterInfo[];
     } else {
-      const pool = all.results.filter((c) => c.id !== boss!.id && c.rarity !== "LEGENDARY");
-      const source = pool.length >= RAID_TEAM_SIZE ? pool : all.results;
+      const pool = allChars.filter((c) => c.id !== boss!.id && c.rarity !== "LEGENDARY");
+      const source = pool.length >= RAID_TEAM_SIZE ? pool : allChars;
       parentTeam = [...source].sort(() => rng() - 0.5).slice(0, RAID_TEAM_SIZE);
     }
 
@@ -352,7 +354,15 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
   const side = await roleFor(env, user, room);
   if (!side) return error(404, "ROOM_NOT_FOUND", "ไม่พบห้องปราบบอสนี้");
 
-  if (!verb && request.method === "GET") return json(await view(env, room, side));
+  if (!verb && request.method === "GET") {
+    const params = new URL(request.url).searchParams;
+    const seenV = params.get("v");
+    const seenE = params.get("e");
+    if (seenV !== null && seenE !== null && Number(seenV) === room.version && Number(seenE) === room.emote_seq) {
+      return json({ unchanged: true });
+    }
+    return json(await view(env, room, side));
+  }
   if (request.method !== "POST") return null;
 
   if (verb === "cancel") {
@@ -503,19 +513,20 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
     let nextParentTeam = JSON.parse(room.parent_team) as CharacterInfo[];
 
     if (!keepTeam) {
-      const all = await env.DB.prepare(
-        "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
-      ).all<CharacterInfo>();
-      if (all.results.length > 0) {
+      const catalog = await getActiveCatalog(env);
+      const allChars: CharacterInfo[] = catalog.characters.map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+        id, external_id, name, image_url, rarity, type_primary, type_secondary,
+      }));
+      if (allChars.length > 0) {
         const spec = RAID_DIFFICULTY[room.difficulty];
-        const gmaxPool = all.results.filter((c) => gigantamaxFormsFor(c.external_id).length > 0 && c.id !== nextBoss.id);
-        const rarityPool = all.results.filter((c) => spec.rarities.includes(c.rarity) && c.id !== nextBoss.id);
+        const gmaxPool = allChars.filter((c) => gigantamaxFormsFor(c.external_id).length > 0 && c.id !== nextBoss.id);
+        const rarityPool = allChars.filter((c) => spec.rarities.includes(c.rarity) && c.id !== nextBoss.id);
         const pool = room.difficulty === "HARD" && rarityPool.length > 0
           ? rarityPool
-          : gmaxPool.length > 0 && rng() < 0.7 ? gmaxPool : (rarityPool.length > 0 ? rarityPool : all.results);
+          : gmaxPool.length > 0 && rng() < 0.7 ? gmaxPool : (rarityPool.length > 0 ? rarityPool : allChars);
         nextBoss = pool[Math.floor(rng() * pool.length)] ?? nextBoss;
-        const teamPool = all.results.filter((c) => c.id !== nextBoss.id && c.rarity !== "LEGENDARY");
-        const src = teamPool.length >= RAID_TEAM_SIZE ? teamPool : all.results;
+        const teamPool = allChars.filter((c) => c.id !== nextBoss.id && c.rarity !== "LEGENDARY");
+        const src = teamPool.length >= RAID_TEAM_SIZE ? teamPool : allChars;
         nextParentTeam = [...src].sort(() => rng() - 0.5).slice(0, RAID_TEAM_SIZE);
       }
     }

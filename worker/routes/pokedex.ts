@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
 import { getSessionUser } from "../lib/session";
+import { getActiveCatalog } from "../lib/catalog-cache";
 
 // A set is every active character with the same primary type, plus "ALL" for the whole Pokédex.
 export const SET_BONUS_PER_CHARACTER = 30;
@@ -25,23 +26,29 @@ type Entry = {
 };
 
 // Registered = the child has ever had it, including forms they've since evolved.
-async function entries(env: Env, childId: string) {
-  const result = await env.DB.prepare(
-    `SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, c.price,
-            src.name AS evolves_from, ep.via_form AS evolves_via_form,
-            EXISTS (SELECT 1 FROM child_characters cc WHERE cc.child_id = ? AND cc.character_id = c.id) AS registered
-     FROM characters c
-     LEFT JOIN evolution_paths ep ON ep.id = (
-       SELECT incoming.id FROM evolution_paths incoming
-       JOIN characters source ON source.id = incoming.from_character_id
-       WHERE incoming.to_character_id = c.id AND source.is_active = 1
-       ORDER BY incoming.id LIMIT 1
-     )
-     LEFT JOIN characters src ON src.id = ep.from_character_id
-     WHERE c.is_active = 1
-     ORDER BY CAST(c.external_id AS INTEGER) ASC, c.name ASC`,
-  ).bind(childId).all<Entry>();
-  return result.results;
+async function entries(env: Env, childId: string): Promise<Entry[]> {
+  const [catalog, ownedRows] = await Promise.all([
+    getActiveCatalog(env),
+    env.DB.prepare("SELECT DISTINCT character_id FROM child_characters WHERE child_id = ?")
+      .bind(childId).all<{ character_id: string }>(),
+  ]);
+  const registeredSet = new Set(ownedRows.results.map((r) => r.character_id));
+  return catalog.characters.map((c) => {
+    const incoming = catalog.incomingByTo.get(c.id);
+    return {
+      id: c.id,
+      external_id: c.external_id,
+      name: c.name,
+      image_url: c.image_url,
+      rarity: c.rarity,
+      type_primary: c.type_primary,
+      type_secondary: c.type_secondary,
+      price: c.price,
+      evolves_from: incoming?.evolves_from ?? null,
+      evolves_via_form: incoming?.evolves_via_form ?? null,
+      registered: registeredSet.has(c.id) ? 1 : 0,
+    };
+  });
 }
 
 function sets(list: Entry[], claimed: Set<string>) {

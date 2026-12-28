@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
 import { battleActionSchema as actionSchema } from "../lib/battle-action";
 import { getSessionUser, type SessionUser } from "../lib/session";
+import { getActiveCatalog } from "../lib/catalog-cache";
 import { thaiDay } from "./quests";
 import {
   aiTurn, applyAction, ARENA_BLOCK_LIMIT, ArenaError, EMOTES, ITEMS, makeTeam, mvp, parentLevelFor, rollWeather, startBattle, startNextStage, tallyOf,
@@ -498,21 +499,22 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     // A tournament plays every round against the system, getting harder each round.
     // A tournament's difficulty picks every round's opponents; the room keeps the chosen difficulty.
     const levels = tournament ? TOURNAMENT_LEVELS[parsed.data.difficulty].map((round) => round.pool) : [parsed.data.difficulty];
-    const all = await env.DB.prepare(
-      "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
-    ).all<CharacterInfo>();
-    const blocked = blockedList(blockedIds, all.results);
+    const catalog = await getActiveCatalog(env);
+    const allCharacters: CharacterInfo[] = catalog.characters.map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, external_id, name, image_url, rarity, type_primary, type_secondary,
+    }));
+    const blocked = blockedList(blockedIds, allCharacters);
     if (!blocked) return error(400, "INVALID_BLOCKS", "มีโปเกมอนในรายการบล็อกที่ไม่มีในเกม");
     const used = new Set<string>();
     const allowedFor = (level: keyof typeof DIFFICULTY) =>
-      all.results.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
+      allCharacters.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
     if (picks) {
       const allowed = allowedFor(levels[0]);
       const chosen = picks.map((id) => allowed.find((monster) => monster.id === id));
       if (chosen.some((monster) => !monster)) return error(400, "INVALID_TEAM", "มีตัวที่เลือกไม่ได้ในระดับความยากนี้");
       picks.forEach((id) => used.add(id));
     }
-    const teams = picks ? [picks.map((id) => all.results.find((monster) => monster.id === id)!)] : levels.map((level) => {
+    const teams = picks ? [picks.map((id) => allCharacters.find((monster) => monster.id === id)!)] : levels.map((level) => {
       const allowed = allowedFor(level);
       // Prefer monsters not already met in an earlier round, if there are enough.
       const fresh = allowed.filter((monster) => !used.has(monster.id));
@@ -557,13 +559,14 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     const level = params.get("difficulty") ?? "NORMAL";
     const forBlocking = params.get("purpose") === "block";
     if (!Object.hasOwn(DIFFICULTY, level)) return error(400, "INVALID_REQUEST", "Unknown difficulty.");
-    const rarities = forBlocking ? [] : DIFFICULTY[level as keyof typeof DIFFICULTY].rarities;
-    const result = await env.DB.prepare(
-      `SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters
-       WHERE is_active = 1 ${forBlocking ? "" : `AND rarity IN (${rarities.map(() => "?").join(",")})`}
-       ORDER BY CAST(external_id AS INTEGER) ASC, name ASC`,
-    ).bind(...rarities).all<CharacterInfo>();
-    return json({ characters: result.results });
+    const rarities: readonly string[] = forBlocking ? [] : DIFFICULTY[level as keyof typeof DIFFICULTY].rarities;
+    const catalog = await getActiveCatalog(env);
+    const characters = catalog.characters
+      .filter((c) => forBlocking || rarities.includes(c.rarity))
+      .map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+        id, external_id, name, image_url, rarity, type_primary, type_secondary,
+      }));
+    return json({ characters });
   }
 
   if ((pathname === "/api/arena/history" || pathname === "/api/arena/profile") && request.method === "GET") {
@@ -596,7 +599,15 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
   const side = await roleFor(env, user, room);
   if (!side) return error(404, "ROOM_NOT_FOUND", "ไม่พบห้องนี้");
 
-  if (!verb && request.method === "GET") return json(await view(env, room, side));
+  if (!verb && request.method === "GET") {
+    const params = new URL(request.url).searchParams;
+    const seenV = params.get("v");
+    const seenE = params.get("e");
+    if (seenV !== null && seenE !== null && Number(seenV) === room.version && Number(seenE) === room.emote_seq) {
+      return json({ unchanged: true });
+    }
+    return json(await view(env, room, side));
+  }
   if (request.method !== "POST") return null;
 
   if (verb === "emote") {
@@ -787,11 +798,12 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     if (!claim.meta.changes) return error(409, "REMATCH_CLOSED", "คำขอแก้มือถูกจัดการไปแล้ว");
 
     const tournament = room.mode === "TOURNAMENT";
-    const all = await env.DB.prepare(
-      "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
-    ).all<CharacterInfo>();
+    const catalog = await getActiveCatalog(env);
+    const allCharacters: CharacterInfo[] = catalog.characters.map(({ id, external_id, name, image_url, rarity, type_primary, type_secondary }) => ({
+      id, external_id, name, image_url, rarity, type_primary, type_secondary,
+    }));
     const allowedFor = (level: keyof typeof DIFFICULTY) =>
-      all.results.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
+      allCharacters.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
 
     let nextTeam: CharacterInfo[];
     let nextStageTeams: CharacterInfo[][] | null = null;

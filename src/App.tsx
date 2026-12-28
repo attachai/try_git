@@ -279,14 +279,14 @@ export default function App() {
     setHistoryFilter({ mode, from: historyFilter.from || historyInfo?.range.from || shiftDay(today, -6), to: historyFilter.to || today });
   }
 
-  async function refreshChildGame() {
-    const [profile, shopData, collectionData] = await Promise.all([
+  async function refreshChildGame(includeShop = true) {
+    const [profile, collectionData, shopData] = await Promise.all([
       api<{ child: Child }>("/api/child/me"),
-      api<{ characters: ShopCharacter[] }>("/api/shop"),
       api<{ child: Child; collection: CollectionItem[] }>("/api/collection"),
+      includeShop ? api<{ characters: ShopCharacter[] }>("/api/shop") : Promise.resolve(null),
     ]);
     setChild(profile.child);
-    setShop(shopData.characters);
+    if (shopData) setShop(shopData.characters);
     setCollection(collectionData.collection);
     await refreshHistory(profile.child.id);
   }
@@ -886,7 +886,7 @@ export default function App() {
             {isChild && childTab === "adventure" && (<Adventure key={activeChild.id} childName={activeChild.display_name} onBack={() => setChildTab("home")} />)}
 
             {isChild && childTab === "arena" && (
-              <ArenaChild collection={collection} onBack={() => setChildTab("home")} onFinished={refreshChildGame} />
+              <ArenaChild collection={collection} onBack={() => setChildTab("home")} onFinished={() => refreshChildGame(false)} />
             )}
 
             {isChild && childTab === "home" && (

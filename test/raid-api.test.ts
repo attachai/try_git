@@ -167,10 +167,12 @@ describe("Co-op Raid API", () => {
     expect(accepted.next.room.stake).toBe("ชนะบอสได้กินไอติม 🍦");
     expect(accepted.next.boss.id).toBe("r-char");
 
-    // Old room now points child to rematch_code
-    const oldRoom = await (await req(`/rooms/${created.room.code}`, childCookie)).json<{ room: { rematch_status: string; rematch_code: string } }>();
+    // Old room now points child to rematch_code, and conditional polling returns unchanged when version matches
+    const oldRoom = await (await req(`/rooms/${created.room.code}`, childCookie)).json<{ room: { rematch_status: string; rematch_code: string; version: number; emote_seq: number } }>();
     expect(oldRoom.room.rematch_status).toBe("ACCEPTED");
     expect(oldRoom.room.rematch_code).toBe(accepted.next.room.code);
+    const unchanged = await (await req(`/rooms/${created.room.code}?v=${oldRoom.room.version}&e=${oldRoom.room.emote_seq}`, childCookie)).json<{ unchanged?: boolean }>();
+    expect(unchanged).toEqual({ unchanged: true });
   });
 
   it("enforces parent approval for Arena duel rematch and supports parent decline", async () => {

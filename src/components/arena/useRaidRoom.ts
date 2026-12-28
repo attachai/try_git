@@ -31,6 +31,8 @@ export type RaidViewData = {
 };
 
 const OPEN = ["WAITING", "PICKING", "BATTLE"];
+const IDLE_POLL_MS = 3000;
+const FINISHED_POLL_MAX_MS = 5 * 60 * 1000;
 
 export function useRaidRoom(initial: RaidViewData | null) {
   const [view, setView] = useState<RaidViewData | null>(initial);
@@ -42,18 +44,27 @@ export function useRaidRoom(initial: RaidViewData | null) {
   }
 
   const code = view?.room.code;
-  const rematchPending = view?.room.status === "FINISHED"
-    && (view.room.rematch_status === undefined || view.room.rematch_status === "NONE" || view.room.rematch_status === "REQUESTED");
+  const status = view?.room.status;
+  const rematchPending = status === "FINISHED"
+    && (view?.room.rematch_status === undefined || view.room.rematch_status === "NONE" || view.room.rematch_status === "REQUESTED");
   const open = view ? OPEN.includes(view.room.status) || rematchPending : false;
+  const intervalMs = status === "WAITING" || status === "FINISHED" ? IDLE_POLL_MS : POLL_MS;
 
   useEffect(() => {
     if (!code || !open) return;
     let active = true;
-    const timer = window.setInterval(() => {
-      api<RaidViewData>("/api/raid/rooms/" + code)
+    const startedAt = Date.now();
+
+    function pollOnce() {
+      if (!active || document.hidden) return;
+      if (status === "FINISHED" && Date.now() - startedAt > FINISHED_POLL_MAX_MS) return;
+      const cur = seen.current?.room;
+      const query = cur && cur.code === code ? `?v=${cur.version}&e=${cur.emote_seq}` : "";
+      api<RaidViewData | { unchanged: true }>("/api/raid/rooms/" + code + query)
         .then((next) => {
+          if (!active || "unchanged" in next) return;
           const current = seen.current?.room;
-          if (!active || current?.code !== code) return;
+          if (!current || current.code !== code) return;
           if (
             next.room.version >= current.version &&
             next.room.emote_seq >= current.emote_seq &&
@@ -63,9 +74,17 @@ export function useRaidRoom(initial: RaidViewData | null) {
           }
         })
         .catch(() => undefined);
-    }, POLL_MS);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [code, open]);
+    }
+
+    const timer = window.setInterval(pollOnce, intervalMs);
+    const onVisible = () => { if (!document.hidden) pollOnce(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [code, open, status, intervalMs]);
 
   return { view, setView: accept };
 }

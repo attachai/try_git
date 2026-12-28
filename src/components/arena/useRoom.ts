@@ -42,15 +42,17 @@ export type RoomResults = {
   quests: { code: string; icon: string; label: string; points: number }[];
 };
 
-export const POLL_MS = 1500;
+export const POLL_MS = 2000;
+const IDLE_POLL_MS = 3000;
+const FINISHED_POLL_MAX_MS = 5 * 60 * 1000;
 const OPEN = ["WAITING", "PICKING", "BATTLE"];
 
 export const DIFFICULTY_LABEL = { EASY: "ง่าย", NORMAL: "กลาง", HARD: "ยาก" } as const;
 
 // Keeps a room in sync by polling the server while it's still in play.
+// Pauses while the browser tab is hidden and uses lightweight ?v=&e= checks to save D1 reads.
 export function useRoom(initial: RoomView | null) {
   const [view, setView] = useState<RoomView | null>(initial);
-  // A poll is worth re-rendering when the battle moved or a new emoji arrived.
   const seen = useRef(initial);
 
   function accept(next: RoomView | null) {
@@ -59,24 +61,42 @@ export function useRoom(initial: RoomView | null) {
   }
 
   const code = view?.room.code;
-  const rematchPending = view?.room.status === "FINISHED"
-    && (view.room.rematch_status === undefined || view.room.rematch_status === "NONE" || view.room.rematch_status === "REQUESTED");
+  const status = view?.room.status;
+  const rematchPending = status === "FINISHED"
+    && (view?.room.rematch_status === undefined || view.room.rematch_status === "NONE" || view.room.rematch_status === "REQUESTED");
   const open = view ? OPEN.includes(view.room.status) || rematchPending : false;
+  const intervalMs = status === "WAITING" || status === "FINISHED" ? IDLE_POLL_MS : POLL_MS;
+
   useEffect(() => {
     if (!code || !open) return;
     let active = true;
-    const timer = window.setInterval(() => {
-      api<RoomView>("/api/arena/rooms/" + code)
+    const startedAt = Date.now();
+
+    function pollOnce() {
+      if (!active || document.hidden) return;
+      if (status === "FINISHED" && Date.now() - startedAt > FINISHED_POLL_MAX_MS) return;
+      const cur = seen.current?.room;
+      const query = cur && cur.code === code ? `?v=${cur.version}&e=${cur.emote_seq}` : "";
+      api<RoomView | { unchanged: true }>("/api/arena/rooms/" + code + query)
         .then((next) => {
+          if (!active || "unchanged" in next) return;
           const current = seen.current?.room;
-          if (!active || current?.code !== code) return;
+          if (!current || current.code !== code) return;
           if (next.room.version >= current.version && next.room.emote_seq >= current.emote_seq
               && (next.room.version > current.version || next.room.emote_seq > current.emote_seq)) accept(next);
         })
         .catch(() => undefined);
-    }, POLL_MS);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [code, open]);
+    }
+
+    const timer = window.setInterval(pollOnce, intervalMs);
+    const onVisible = () => { if (!document.hidden) pollOnce(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [code, open, status, intervalMs]);
 
   return { view, setView: accept };
 }
