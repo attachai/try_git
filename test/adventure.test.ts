@@ -9,6 +9,7 @@ let cookie: string;
 const post = (path: string, body: unknown, auth = cookie) => SELF.fetch('https://example.test/api/adventure' + path, { method: 'POST', headers: { cookie: auth, origin: 'https://example.test', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const get = (path = '') => SELF.fetch('https://example.test/api/adventure' + path, { headers: { cookie } });
 const mon = { id: 'test-electric', name: 'Pika', rarity: 'RARE', image_url: '', type_primary: 'Electric', type_secondary: null };
+const representativeStages = [...new Map(STAGES.map(stage => [stage.requiredTypes.join(','), stage])).values()];
 beforeEach(async () => {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM adventure_runs'), env.DB.prepare('DELETE FROM adventure_records'), env.DB.prepare('DELETE FROM adventure_progress'),
@@ -46,14 +47,11 @@ describe('adventure campaign', () => {
     expect(battleStars(state)).toBe(0); state.winner = 'CHILD'; expect(battleStars(state)).toBe(3);
     state.round = 16; expect(battleStars(state)).toBe(2);
   });
-  it('offers loaners covering every unique entrance requirement', async () => {
-    const representatives = [...new Map(STAGES.map(stage => [stage.requiredTypes.join(','), stage])).values()];
-    for (const stage of representatives) {
-      const response = await get('/roster?stageId=' + stage.id);
-      expect(response.status).toBe(200);
-      const { characters } = await response.json<{ characters: { type_primary: string; type_secondary: string | null; loan: boolean }[] }>();
-      expect(missingTypes(stage.requiredTypes, characters.filter(mon => mon.loan))).toEqual([]);
-    }
+  it.each(representativeStages)('offers loaners covering the entrance requirements for stage $id', async (stage) => {
+    const response = await get('/roster?stageId=' + stage.id);
+    expect(response.status).toBe(200);
+    const { characters } = await response.json<{ characters: { type_primary: string; type_secondary: string | null; loan: boolean }[] }>();
+    expect(missingTypes(stage.requiredTypes, characters.filter(mon => mon.loan))).toEqual([]);
   });
   it('requires sign-in, validates entrance and locked stages without spending attempts', async () => {
     expect((await post('/start', { stageId: 1, team: ['loan:test-electric'] }, '')).status).toBe(401);
