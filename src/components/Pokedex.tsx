@@ -5,7 +5,7 @@ import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./CatalogSearc
 import MegaBadge from "./MegaBadge";
 import MegaArtwork from "./MegaArtwork";
 import { megaFormsFor } from "../../shared/mega";
-import { canDynamax, gigantamaxFormsFor, maxMoveFor } from "../../shared/dynamax";
+import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, maxMoveFor } from "../../shared/dynamax";
 
 type Entry = {
   id: string; external_id: string | null; name: string; image_url: string; rarity: string;
@@ -154,6 +154,7 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
             const forms = expanded ? megaFormsFor(entry.external_id) : [];
             const gmax = gigantamaxFormsFor(entry.external_id);
             const showMax = expanded && canDynamax(entry.external_id);
+            const max = showMax ? dynamaxAppearance(entry) : null;
             const panels = [forms.length ? "mega-gallery-" + entry.id : "", showMax ? "max-gallery-" + entry.id : ""].filter(Boolean);
             return (
               <Fragment key={entry.id}>
@@ -192,13 +193,17 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
                     </div>
                   </section>
                 )}
-                {showMax && (
+                {max && (
                   <section className="dex-mega-gallery dex-max-gallery" id={"max-gallery-" + entry.id} aria-label={"ร่างยักษ์ของ " + entry.name}>
                     <h3>☁️ ร่างยักษ์ของ {entry.name}</h3>
                     <div className="dex-mega-forms">
                       <figure className="dex-mega-form">
-                        <span className="max-portrait"><MegaArtwork src={entry.image_url} fallback={entry.image_url} loading="lazy" /></span>
-                        <figcaption><strong>Dynamax {entry.name}</strong><small>{maxMoveFor(entry).name}</small></figcaption>
+                        <span className="max-portrait"><MegaArtwork src={max.image_url} fallback={entry.image_url} loading="lazy" /></span>
+                        <figcaption>
+                          <strong>{max.name}</strong>
+                          <TypeBadges primary={max.type_primary} secondary={max.type_secondary} />
+                          <small>{maxMoveFor(entry).name}</small>
+                        </figcaption>
                       </figure>
                       {gmax.map((form) => (
                         <figure className="dex-mega-form" key={form.name}>

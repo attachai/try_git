@@ -14,8 +14,8 @@ function battle(id: string, type?: string) {
   return startBattle(makeTeam([monster(id, type), monster("25")]), foe);
 }
 
-it("supports 661 eligible species and all 34 documented Gigantamax entries", () => {
-  expect(new Set(dynamaxSpecies).size).toBe(661);
+it("supports 665 eligible species and all 34 documented Gigantamax entries", () => {
+  expect(new Set(dynamaxSpecies).size).toBe(665);
   expect([888, 889, 890, 906, 1025].some((id) => canDynamax(String(id)))).toBe(false);
   expect(Object.keys(gigantamaxCatalog)).toHaveLength(32);
   const images = new Set<string>();
@@ -34,6 +34,15 @@ it("supports 661 eligible species and all 34 documented Gigantamax entries", () 
     }
   }
   expect(images.size).toBe(34);
+});
+
+it("includes the four additional playable Masters EX species and shows Hisuian Electrode", () => {
+  expect(["101", "286", "323", "604"].every(canDynamax)).toBe(true);
+  const state = applyAction(battle("101", "Electric"), "CHILD", "DYNAMAX", steady);
+  const fighter = activeFighter(state, "CHILD");
+  expect(fighterAppearance(fighter)).toMatchObject({ name: "Dynamax Hisuian Electrode", type_secondary: "Grass", image_url: expect.stringMatching(/10232\.png$/) });
+  expect(state.events).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "special", move: "Max Overgrowth", type: "Grass" })]));
+  expect(fighterAppearance(fighter, true, null)).toMatchObject({ name: "Base 101", type_secondary: null });
 });
 
 it("spends the first of three turns on the Max Move and restores HP without healing", () => {

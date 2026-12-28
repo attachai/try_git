@@ -28,7 +28,7 @@ it("makes all 1,025 species collectible and exposes the Eevee, Applin and region
   const megaSpecies = dex.entries.filter(({ external_id }) => megaFormsFor(external_id).length > 0);
   expect(megaSpecies).toHaveLength(87);
   expect(megaSpecies.flatMap(({ external_id }) => megaFormsFor(external_id))).toHaveLength(96);
-  expect(dex.entries.filter(({ external_id }) => canDynamax(external_id))).toHaveLength(661);
+  expect(dex.entries.filter(({ external_id }) => canDynamax(external_id))).toHaveLength(665);
   expect(dex.entries.flatMap(({ external_id }) => gigantamaxFormsFor(external_id))).toHaveLength(34);
 
   const eevee = shop.find(({ id }) => id === "char_eevee")!;

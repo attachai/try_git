@@ -1,7 +1,7 @@
 // Turn-based arena engine. Pure: callers pass a random source, so the server
 // can use crypto randomness and tests can script every roll.
 import { baseDamage, computeStats, typeMultiplier, type Stats } from "./battle";
-import { canDynamax, gigantamaxFormsFor, gmaxForm, MAX_HP_MULTIPLIER, MAX_MOVE_POWER, MAX_TURNS, maxMoveFor, type MaxForm } from "./dynamax";
+import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, gmaxForm, MAX_HP_MULTIPLIER, MAX_MOVE_POWER, MAX_TURNS, maxMoveFor, type MaxForm } from "./dynamax";
 import { megaFormsFor, type MegaForm } from "./mega";
 import { TYPE_ICON } from "./types";
 
@@ -334,7 +334,7 @@ export const megaUsed = (team: Team) => team.fighters.some((fighter) => fighter.
 export function fighterAppearance(fighter: Fighter, showMega = true, max = fighter.maxForm ?? null) {
   if (max) {
     const form = gmaxForm(fighter.external_id, max);
-    return form ?? { ...fighter, name: "Dynamax " + fighter.name };
+    return form ?? dynamaxAppearance(fighter);
   }
   if (!fighter.beforeMega) return fighter;
   if (!showMega) return { ...fighter.beforeMega, image_url: fighter.image_url };

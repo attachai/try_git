@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { activeFighter, fighterAppearance, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
 import { typeMultiplier } from "../../../shared/battle";
-import { canDynamax, gigantamaxFormsFor, MAX_HP_MULTIPLIER, MAX_TURNS, maxMoveFor } from "../../../shared/dynamax";
+import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, MAX_HP_MULTIPLIER, MAX_TURNS, maxMoveFor } from "../../../shared/dynamax";
 import { megaFormsFor } from "../../../shared/mega";
 import { TYPE_ICON } from "../../../shared/types";
 import { TypeBadges } from "../TypeBadge";
@@ -45,7 +45,7 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   const forms = megaFormsFor(fighter.external_id);
   const usedMega = megaUsed(team);
   const gmax = gigantamaxFormsFor(fighter.external_id);
-  const maxReady = canDynamax(fighter.external_id) && !usedMega && !team.maxUsed;
+  const readyMax = canDynamax(fighter.external_id) && !usedMega && !team.maxUsed ? dynamaxAppearance(fighter) : null;
   const effect = special.target ? STATUS_INFO[special.target.kind].label : special.self ? STATUS_INFO[special.self.kind].label
     : special.pierce ? "ทะลุเกราะ" : special.drain ? "ดูด HP" : special.heal ? "ฟื้น HP" : null;
 
@@ -68,7 +68,7 @@ export function BattleCommands({ state, side, disabled, onAction }: {
       {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : !team.maxUsed && forms.length > 0 ? (
         <fieldset className="mega-commands">
           <legend>💎 เมก้าวิวัฒนาการ</legend>
-          <p>ใช้ 1 เทิร์น · ฟรี{maxReady ? " · เลือกได้ระหว่างเมก้ากับร่างยักษ์" : ""}</p>
+          <p>ใช้ 1 เทิร์น · ฟรี{readyMax ? " · เลือกได้ระหว่างเมก้ากับร่างยักษ์" : ""}</p>
           <div className="mega-options">
             {forms.map((form, index) => (
               <button className="battle-command command-mega" key={form.name} disabled={disabled} onClick={() => onAction("MEGA", index)}>
@@ -85,14 +85,14 @@ export function BattleCommands({ state, side, disabled, onAction }: {
       ) : null}
       {fighter.maxForm ? (
         <p className="max-used" role="status">☁️ เหลืออีก {fighter.maxForm.turns} ตาของคุณ · สลับตัวแล้วจะกลับร่างปกติ</p>
-      ) : team.maxUsed ? <p className="max-used">☁️ ทีมใช้ร่างยักษ์แล้ว</p> : maxReady ? (
+      ) : team.maxUsed ? <p className="max-used">☁️ ทีมใช้ร่างยักษ์แล้ว</p> : readyMax ? (
         <details className="max-commands">
           <summary>☁️ {gmax.length ? "Dynamax / Gigantamax" : "Dynamax"}</summary>
           <p>แปลงแล้วโจมตีทันที · HP สูงสุด ×{MAX_HP_MULTIPLIER} · รวม {MAX_TURNS} ตาของเรา · ฟรี</p>
           <div className="mega-options">
             <button className="battle-command command-max" disabled={disabled} onClick={() => onAction("DYNAMAX")}>
-              <span className="max-portrait"><MegaArtwork src={fighter.image_url} fallback={fighter.image_url} /></span>
-              <span><strong>Dynamax {fighter.name}</strong><small>{maxMoveFor(fighter).name}</small></span>
+              <span className="max-portrait"><MegaArtwork src={readyMax.image_url} fallback={fighter.image_url} /></span>
+              <span><strong>{readyMax.name}</strong><small>{maxMoveFor(fighter).name}</small></span>
             </button>
             {gmax.map((form, index) => (
               <button className="battle-command command-max" key={form.name} disabled={disabled} onClick={() => onAction("GIGANTAMAX", index)}>
