@@ -91,7 +91,11 @@ During playback, the cards show the HP and active monster of that moment, the ba
 
 เมื่อสมาชิกที่รองรับอยู่หน้าสนาม จะเห็นชื่อร่าง ธาตุ และโบนัสให้เลือกก่อนใช้ ผู้เล่นแต่ละฝั่งแปลงได้ 1 ครั้งต่อการต่อสู้ ใช้ 1 เทิร์น ฟรี และคงร่างเมื่อสลับตัว คืนร่างเมื่อจบการต่อสู้หรือขึ้นรอบใหม่ของทัวร์นาเมนต์ ร่างและโบนัสอยู่ในผลการต่อสู้เท่านั้น ตัวที่สะสมไว้และเลข Pokédex ใช้ร่างเดิม
 
-รองรับ 10 ร่างจาก Venusaur, Charizard (X/Y), Blastoise, Gengar, Mewtwo (X/Y), Gardevoir และ Lucario (Mega Lucario และ Mega Lucario Z) แสดงชื่อ ธาตุ และออรารอบภาพเดิม ผู้เล่นได้สิทธิ์แปลงร่างทันทีเมื่อตัวในสนามรองรับ เกมต้นฉบับใช้ Mega Stone เป็นไอเทมประกอบการแปลงร่าง [ข้อมูลทางการ](https://legends.pokemon.com/en-us/mega-pokemon)
+รองรับ **96 ร่างจาก 87 โปเกมอน** จากเกมหลักและ Pokémon Legends: Z-A พร้อม Mega Dimension รวม Tatsugiri ทั้งสามร่างและ Magearna ทั้งสองสี Meowstic ทั้งสองเพศใช้ข้อมูลร่างเมก้าชุดเดียวกัน ส่วน Primal Groudon และ Primal Kyogre เป็น Primal Reversion และอยู่นอกชุดเมก้า [Pokémon Legends: Z-A](https://legends.pokemon.com/en-us/mega-pokemon) · [Mega Dimension](https://legends.pokemon.com/en-gb/news/mega-dimension-launch)
+
+เปิดตัวกรอง **💎 เมก้า** ในสมุดสะสมเพื่อดูโปเกมอนที่รองรับและแตะการ์ดเพื่อดูชื่อร่าง เกมนี้ใช้โปเกมอนตามเลข Pokédex เดิมเป็นเงื่อนไข จึงใช้ Floette และ Zygarde ในคอลเลกชันได้โดยตรง ฉากต่อสู้แสดงชื่อ ธาตุ และออราบนภาพเดิม โบนัสโจมตีและป้องกันใช้กติกาของเกมนี้
+
+รายชื่อและธาตุใน `shared/mega-catalog.json` อ้างอิงข้อมูล `is_mega` ของ PokéAPI ที่รุ่น `acf7a9d3` โดยรวม Meowstic ที่เหมือนกันเป็นตัวเลือกเดียว เมื่อเพิ่มข้อมูลให้ตรวจชุด `test/mega.test.ts` และตรวจว่าเลข Pokédex ทุกตัวมีอยู่จริงด้วย production smoke
 
 คำสั่งใช้ endpoint action เดิมโดยส่ง `{ version, action: "MEGA", target }` โดย `target` เป็นลำดับร่างเริ่มจาก 0 หากมีร่างเดียว API จะรับคำสั่งที่ละ `target` ด้วย เซิร์ฟเวอร์ตรวจตา ร่างที่เลือก และสิทธิ์ของทีมจากสถานะการต่อสู้
 

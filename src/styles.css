@@ -247,7 +247,7 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 .dex-set .quest-button { padding: 7px 10px; font-size: 12px; }
 .dex-set-bar { display: block; height: 5px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
 .dex-set-bar span { display: block; height: 100%; background: #22c55e; }
-.dex-filter { margin-bottom: 14px; grid-template-columns: repeat(3, 1fr); }
+.dex-filter { margin-bottom: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .dex-card { position: relative; display: grid; justify-items: center; gap: 4px; padding: 10px 6px 12px; border: 1px solid #e2e8f0; border-radius: 16px; background: white; color: #0f172a; text-align: center; }
 .dex-card img { width: 72px; height: 72px; object-fit: contain; }
@@ -1159,7 +1159,7 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 .mega-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 7px; }
 .mega-options .command-mega:not(:disabled) { background: linear-gradient(145deg, #713f9f, #48236e); border-color: #643893; }
 .command-mega .type-badges { margin-top: 5px; flex-wrap: wrap; }
-.mega-badge { display: inline-block; width: fit-content; padding: 3px 8px; border-radius: 9px; color: #552c83; background: #f0e4ff; font-size: .75rem; font-weight: 750; }
+.mega-badge { display: inline-block; width: fit-content; max-width: 100%; padding: 3px 8px; border-radius: 9px; color: #552c83; background: #f0e4ff; font-size: .75rem; font-weight: 750; overflow-wrap: anywhere; }
 .arena-stage .is-mega .arena-sprite img { filter: drop-shadow(0 0 9px #d7a5ff) drop-shadow(0 4px 10px #4d187a); }
 .arena-stage .fx-mega { animation: mega-reveal 850ms ease-out both; }
 .arena-stage .move-mega { background: #4a246d; max-width: 90%; text-align: center; white-space: normal; }

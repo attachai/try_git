@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { TypeBadges, typeLabel } from "./TypeBadge";
 import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./CatalogSearch";
+import MegaBadge from "./MegaBadge";
+import { megaFormsFor } from "../../shared/mega";
 
 type Entry = {
   id: string; external_id: string | null; name: string; image_url: string; rarity: string;
@@ -10,7 +12,7 @@ type Entry = {
 };
 type DexSet = { set: string; total: number; registered: number; bonus: number; claimed: boolean };
 type Dex = { total: number; registered: number; entries: Entry[]; sets: DexSet[] };
-type Filter = "all" | "have" | "missing";
+type Filter = "all" | "have" | "missing" | "mega";
 
 const ALL_SET = "ALL";
 // Sets shown before "ดูทั้งหมด"; the API already sorts them closest-to-complete first.
@@ -77,8 +79,13 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
         ...typeSets.filter((set, index) => index < SETS_PREVIEW || (set.registered >= set.total && !set.claimed)),
         ...dex.sets.filter((set) => set.set === ALL_SET),
       ];
-  const shown = dex.entries.filter((entry) => matchesPokemon(entry, query)
-    && (filter === "all" || (filter === "have" ? entry.registered : !entry.registered)));
+  const shown = dex.entries.filter((entry) => {
+    if (!matchesPokemon(entry, query)) return false;
+    if (filter === "mega") return megaFormsFor(entry.external_id).length > 0;
+    if (filter === "have") return entry.registered;
+    if (filter === "missing") return !entry.registered;
+    return true;
+  });
   const claimable = dex.sets.filter((set) => !set.claimed && set.registered === set.total).length;
 
   function changeFilter(next: Filter) {
@@ -132,6 +139,7 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
           <button aria-pressed={filter === "all"} className={filter === "all" ? "active" : ""} onClick={() => changeFilter("all")}>ทั้งหมด</button>
           <button aria-pressed={filter === "have"} className={filter === "have" ? "active" : ""} onClick={() => changeFilter("have")}>มีแล้ว</button>
           <button aria-pressed={filter === "missing"} className={filter === "missing" ? "active" : ""} onClick={() => changeFilter("missing")}>ยังไม่มี</button>
+          <button aria-pressed={filter === "mega"} className={filter === "mega" ? "active" : ""} onClick={() => changeFilter("mega")}>💎 เมก้า</button>
         </div>
         <p className="catalog-count" role="status">แสดง {Math.min(limit, shown.length)} จาก {shown.length} ตัว</p>
         <div className="dex-grid">
@@ -147,6 +155,7 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
               <strong>{entry.name}</strong>
               <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} iconOnly />
               <span className={"rarity rarity-" + entry.rarity.toLowerCase()}>{entry.rarity}</span>
+              <MegaBadge externalId={entry.external_id} showForms={selected === entry.id} />
               {selected === entry.id && (
                 entry.registered
                   ? <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} />
