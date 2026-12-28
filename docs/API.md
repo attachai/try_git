@@ -66,7 +66,7 @@ Returns `history` (newest first, up to 500 rows), `truncated`, `range { from, to
 ## Shop
 
 ### GET /api/shop
-Authenticated. Returns active purchasable characters. For a child session, each character includes an `owned` flag. Each character also has `evolutions`: every form it evolves into, in order (`id`, `name`, `image_url`, `rarity`, types, and the step's point `cost`), or `[]` for a single-stage character.
+Authenticated. Returns active purchasable characters. For a child session, each character includes an `owned` flag. The `evolutions` array contains each reachable evolution step. Each step includes `from_character_id` to show where it branches, the target's `id`, `name`, `image_url`, `rarity`, types, the point `cost`, and a nullable `via_form` for regional routes. Characters without evolutions return an empty array.
 
 ### POST /api/shop/purchase
 Child only.
@@ -86,20 +86,18 @@ If any statement fails, the whole batch rolls back.
 ## Collection
 
 ### GET /api/collection
-Child only. Returns current owned characters plus the next available evolution path.
+Child only. Returns each owned character with an `evolution_options` array of immediate targets. Each option contains the target's `id`, name, image, rarity, types, cost, and nullable `via_form`. For compatibility, the singular evolution fields contain the target only when there is exactly one option.
 
 ### POST /api/collection/evolve
 Child only.
 
 ```json
-{ "childCharacterId": "..." }
+{ "childCharacterId": "...", "targetCharacterId": "char_sylveon" }
 ```
 
-Evolution atomically:
-1. inserts EVOLUTION ledger debit
-2. marks source collection item EVOLVED
-3. creates evolved owned character
-4. inserts evolution audit record
+`targetCharacterId` is optional when there is a single eligible path. For a branch, omitting it returns 409 `EVOLUTION_CHOICE_REQUIRED`. An invalid destination or a source that is no longer owned returns 409 `EVOLUTION_NOT_AVAILABLE`.
+
+The evolution creates the selected owned form with the source's level and XP, debits the route's cost, marks the source as evolved, and records the transaction in one atomic batch. A source item can be evolved only once.
 
 ## Daily quests
 
@@ -127,7 +125,7 @@ A spin atomically writes a `PURCHASE` ledger row (`reference_type = 'GACHA'`), t
 
 Child only. A character counts as registered once the child has ever had it, including forms they've since evolved.
 
-- `GET /api/pokedex`: `total`, `registered`, `entries` (every active character in dex order, with `registered` and `evolves_from` so the UI can say how to get it), and `sets`
+- `GET /api/pokedex`: `total`, `registered`, `entries` (every active character in dex order, with `registered`, `evolves_from`, and `evolves_via_form`), and `sets`
 - `POST /api/pokedex/claim` `{ set }`: pays a completed set's bonus once. Returns `409 SET_INCOMPLETE` or `409 ALREADY_CLAIMED`
 
 A set is every active character sharing a `type_primary`, worth 30 points per character, plus `ALL` (the whole Pokédex) worth 1000. The bonus is an `EARN` ledger row with `reference_type = 'DEX_SET'` and `reference_id = '<childId>:<set>'`. Migration 0009 adds `DEX_SET` to the one-payout-per-reference unique index.

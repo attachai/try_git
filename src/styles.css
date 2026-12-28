@@ -989,7 +989,8 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 /* Shop: evolution line */
 .evo-line { margin: 10px 0 4px; padding: 8px; border-radius: 14px; background: #f8fafc; }
 .evo-line > small { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 800; color: #6d28d9; }
-.evo-line ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.evo-line ul, .evo-picker ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.evo-line li > ul { margin-left: 8px; padding-left: 7px; border-left: 2px solid #ddd6fe; }
 .evo-line li { display: grid; gap: 2px; min-width: 0; }
 .evo-arrow { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #94a3b8; }
 .evo-arrow em { font-style: normal; white-space: nowrap; font-size: 11px; font-weight: 800; color: #b45309; }
@@ -1001,6 +1002,14 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 .evo-form.rarity-ring-epic { box-shadow: 0 0 0 1.5px #c084fc; }
 .evo-form.rarity-ring-legendary { box-shadow: 0 0 0 1.5px #f59e0b; background: #fffbeb; }
 .evo-line.none { font-size: 11px; color: #94a3b8; font-weight: 700; }
+.evo-via { color: #475569; font-size: 11px; font-weight: 700; }
+.evo-picker summary { cursor: pointer; font-size: 13px; }
+.evo-picker[open] > ul { margin-top: 8px; }
+.evo-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; width: 100%; padding: 5px 8px; border: 1px solid #ddd6fe; border-radius: 12px; background: #f5f3ff; color: #312e81; text-align: left; }
+.evo-option > small { font-size: 11px; font-weight: 800; white-space: nowrap; }
+.evo-option > .evo-via { grid-column: 1 / -1; white-space: normal; }
+.evo-option:not(:disabled):hover { background: #ede9fe; }
+.evo-option:disabled, .evolve-button:disabled { opacity: .6; cursor: default; }
 
 /* Shop filters */
 .shop-filters { display: grid; gap: 8px; margin-bottom: 14px; }

@@ -4,7 +4,8 @@ import { TypeBadges, typeLabel } from "./TypeBadge";
 
 type Entry = {
   id: string; external_id: string | null; name: string; image_url: string; rarity: string;
-  type_primary: string; type_secondary: string | null; price: number; evolves_from: string | null; registered: number;
+  type_primary: string; type_secondary: string | null; price: number;
+  evolves_from: string | null; evolves_via_form: string | null; registered: number;
 };
 type DexSet = { set: string; total: number; registered: number; bonus: number; claimed: boolean };
 type Dex = { total: number; registered: number; entries: Entry[]; sets: DexSet[] };
@@ -15,9 +16,13 @@ const ALL_SET = "ALL";
 const SETS_PREVIEW = 4;
 
 function howToGet(entry: Entry) {
-  if (entry.price > 0) return "ซื้อในร้าน ⭐ " + entry.price + " หรือลุ้นจากกล่องสุ่ม";
-  if (entry.evolves_from) return "วิวัฒนาการจาก " + entry.evolves_from;
-  return "ยังไม่มีวิธีได้ตัวนี้";
+  const methods: string[] = [];
+  if (entry.evolves_from) {
+    const via = entry.evolves_via_form ? " ผ่านร่าง " + entry.evolves_via_form : "";
+    methods.push("วิวัฒนาการจาก " + entry.evolves_from + via);
+  }
+  if (entry.price > 0) methods.push("ซื้อในร้าน ⭐ " + entry.price + " หรือลุ้นจากกล่องสุ่ม");
+  return methods.join(" · ") || "ยังไม่มีวิธีได้ตัวนี้";
 }
 
 type Props = {
