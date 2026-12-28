@@ -559,7 +559,7 @@ describe("arena rooms", () => {
   };
 
   it("allows both sides to choose their own Mega form and keeps the Collection unchanged", async () => {
-    await env.DB.prepare("UPDATE characters SET external_id = '6', name = 'Charizard', type_secondary = 'Flying' WHERE id = 'starter'").run();
+    await env.DB.prepare("UPDATE characters SET external_id = '445', name = 'Garchomp', type_primary = 'Dragon', type_secondary = 'Ground' WHERE id = 'starter'").run();
     const kid = await sessionCookie("child-user");
     const parent = await sessionCookie("parent");
     const purchased = await post("/api/shop/purchase", kid, { characterId: "starter" });
@@ -582,11 +582,11 @@ describe("arena rooms", () => {
     const reply = await mega(secondCookie, transformed.room.version, childFirst ? 1 : 0);
     expect(reply.status).toBe(200);
     const after = await reply.json() as View;
-    expect(after.state?.teams.CHILD.fighters[0]).toMatchObject({ name: "Mega Charizard X", type_secondary: "Dragon" });
-    expect(after.state?.teams.PARENT.fighters[0]).toMatchObject({ name: "Mega Charizard Y", type_secondary: "Flying" });
+    expect(after.state?.teams.CHILD.fighters[0]).toMatchObject({ name: "Mega Garchomp", type_secondary: "Ground" });
+    expect(after.state?.teams.PARENT.fighters[0]).toMatchObject({ name: "Mega Garchomp Z", type_secondary: null });
     expect((await mega(firstCookie, after.room.version, 1)).status).toBe(409);
     const collection = await (await get("/api/collection", kid)).json();
-    expect(collection).toMatchObject({ child: { points_balance: 600 }, collection: [{ name: "Charizard", external_id: "6", level: 1, xp: 0 }] });
+    expect(collection).toMatchObject({ child: { points_balance: 600 }, collection: [{ name: "Garchomp", external_id: "445", level: 1, xp: 0 }] });
   });
   const get = (path: string, cookie: string) => SELF.fetch("https://example.test" + path, { headers: { cookie } });
 
