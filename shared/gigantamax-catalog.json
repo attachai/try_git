@@ -1,0 +1,40 @@
+{
+  "3": [{"name": "Gigantamax Venusaur", "type_primary": "Grass", "type_secondary": "Poison", "move": "G-Max Vine Lash", "moveType": "Grass", "artworkId": 10195}],
+  "6": [{"name": "Gigantamax Charizard", "type_primary": "Fire", "type_secondary": "Flying", "move": "G-Max Wildfire", "moveType": "Fire", "artworkId": 10196}],
+  "9": [{"name": "Gigantamax Blastoise", "type_primary": "Water", "type_secondary": null, "move": "G-Max Cannonade", "moveType": "Water", "artworkId": 10197}],
+  "12": [{"name": "Gigantamax Butterfree", "type_primary": "Bug", "type_secondary": "Flying", "move": "G-Max Befuddle", "moveType": "Bug", "artworkId": 10198}],
+  "25": [{"name": "Gigantamax Pikachu", "type_primary": "Electric", "type_secondary": null, "move": "G-Max Volt Crash", "moveType": "Electric", "artworkId": 10199}],
+  "52": [{"name": "Gigantamax Meowth", "type_primary": "Normal", "type_secondary": null, "move": "G-Max Gold Rush", "moveType": "Normal", "artworkId": 10200}],
+  "68": [{"name": "Gigantamax Machamp", "type_primary": "Fighting", "type_secondary": null, "move": "G-Max Chi Strike", "moveType": "Fighting", "artworkId": 10201}],
+  "94": [{"name": "Gigantamax Gengar", "type_primary": "Ghost", "type_secondary": "Poison", "move": "G-Max Terror", "moveType": "Ghost", "artworkId": 10202}],
+  "99": [{"name": "Gigantamax Kingler", "type_primary": "Water", "type_secondary": null, "move": "G-Max Foam Burst", "moveType": "Water", "artworkId": 10203}],
+  "131": [{"name": "Gigantamax Lapras", "type_primary": "Water", "type_secondary": "Ice", "move": "G-Max Resonance", "moveType": "Ice", "artworkId": 10204}],
+  "133": [{"name": "Gigantamax Eevee", "type_primary": "Normal", "type_secondary": null, "move": "G-Max Cuddle", "moveType": "Normal", "artworkId": 10205}],
+  "143": [{"name": "Gigantamax Snorlax", "type_primary": "Normal", "type_secondary": null, "move": "G-Max Replenish", "moveType": "Normal", "artworkId": 10206}],
+  "569": [{"name": "Gigantamax Garbodor", "type_primary": "Poison", "type_secondary": null, "move": "G-Max Malodor", "moveType": "Poison", "artworkId": 10207}],
+  "809": [{"name": "Gigantamax Melmetal", "type_primary": "Steel", "type_secondary": null, "move": "G-Max Meltdown", "moveType": "Steel", "artworkId": 10208}],
+  "812": [{"name": "Gigantamax Rillaboom", "type_primary": "Grass", "type_secondary": null, "move": "G-Max Drum Solo", "moveType": "Grass", "artworkId": 10209}],
+  "815": [{"name": "Gigantamax Cinderace", "type_primary": "Fire", "type_secondary": null, "move": "G-Max Fireball", "moveType": "Fire", "artworkId": 10210}],
+  "818": [{"name": "Gigantamax Inteleon", "type_primary": "Water", "type_secondary": null, "move": "G-Max Hydrosnipe", "moveType": "Water", "artworkId": 10211}],
+  "823": [{"name": "Gigantamax Corviknight", "type_primary": "Flying", "type_secondary": "Steel", "move": "G-Max Wind Rage", "moveType": "Flying", "artworkId": 10212}],
+  "826": [{"name": "Gigantamax Orbeetle", "type_primary": "Bug", "type_secondary": "Psychic", "move": "G-Max Gravitas", "moveType": "Psychic", "artworkId": 10213}],
+  "834": [{"name": "Gigantamax Drednaw", "type_primary": "Water", "type_secondary": "Rock", "move": "G-Max Stonesurge", "moveType": "Water", "artworkId": 10214}],
+  "839": [{"name": "Gigantamax Coalossal", "type_primary": "Rock", "type_secondary": "Fire", "move": "G-Max Volcalith", "moveType": "Rock", "artworkId": 10215}],
+  "841": [{"name": "Gigantamax Flapple", "type_primary": "Grass", "type_secondary": "Dragon", "move": "G-Max Tartness", "moveType": "Grass", "artworkId": 10216}],
+  "842": [{"name": "Gigantamax Appletun", "type_primary": "Grass", "type_secondary": "Dragon", "move": "G-Max Sweetness", "moveType": "Grass", "artworkId": 10217}],
+  "844": [{"name": "Gigantamax Sandaconda", "type_primary": "Ground", "type_secondary": null, "move": "G-Max Sandblast", "moveType": "Ground", "artworkId": 10218}],
+  "849": [
+    {"name": "Gigantamax Toxtricity (Amped Form)", "type_primary": "Electric", "type_secondary": "Poison", "move": "G-Max Stun Shock", "moveType": "Electric", "artworkId": 10219},
+    {"name": "Gigantamax Toxtricity (Low Key Form)", "type_primary": "Electric", "type_secondary": "Poison", "move": "G-Max Stun Shock", "moveType": "Electric", "artworkId": 10228}
+  ],
+  "851": [{"name": "Gigantamax Centiskorch", "type_primary": "Fire", "type_secondary": "Bug", "move": "G-Max Centiferno", "moveType": "Fire", "artworkId": 10220}],
+  "858": [{"name": "Gigantamax Hatterene", "type_primary": "Psychic", "type_secondary": "Fairy", "move": "G-Max Smite", "moveType": "Fairy", "artworkId": 10221}],
+  "861": [{"name": "Gigantamax Grimmsnarl", "type_primary": "Dark", "type_secondary": "Fairy", "move": "G-Max Snooze", "moveType": "Dark", "artworkId": 10222}],
+  "869": [{"name": "Gigantamax Alcremie", "type_primary": "Fairy", "type_secondary": null, "move": "G-Max Finale", "moveType": "Fairy", "artworkId": 10223}],
+  "879": [{"name": "Gigantamax Copperajah", "type_primary": "Steel", "type_secondary": null, "move": "G-Max Steelsurge", "moveType": "Steel", "artworkId": 10224}],
+  "884": [{"name": "Gigantamax Duraludon", "type_primary": "Steel", "type_secondary": "Dragon", "move": "G-Max Depletion", "moveType": "Dragon", "artworkId": 10225}],
+  "892": [
+    {"name": "Gigantamax Urshifu (Single Strike Style)", "type_primary": "Fighting", "type_secondary": "Dark", "move": "G-Max One Blow", "moveType": "Dark", "artworkId": 10226},
+    {"name": "Gigantamax Urshifu (Rapid Strike Style)", "type_primary": "Fighting", "type_secondary": "Water", "move": "G-Max Rapid Flow", "moveType": "Water", "artworkId": 10227}
+  ]
+}

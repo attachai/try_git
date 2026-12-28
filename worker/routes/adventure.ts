@@ -12,7 +12,7 @@ type Monster = Omit<AdventureMonster, 'pickId' | 'loan'>;
 type CatalogMonster = Omit<Monster, 'level'>;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const startSchema = z.object({ stageId: z.number().int().min(1).max(120), team: z.array(z.string().min(1).max(160)).min(1).max(3) });
-const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH', 'MEGA']), target: z.number().int().min(0).max(2).optional() });
+const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH', 'MEGA', 'DYNAMAX', 'GIGANTAMAX']), target: z.number().int().min(0).max(2).optional() });
 const decode = (row: Row): AdventureRun => ({ id: row.id, stage_id: row.stage_id, state: JSON.parse(row.state), version: row.version, status: row.status, stars: row.stars, xp: row.xp });
 async function roster(env: Env, childId: string, stageId: number) {
   const stage = STAGES[stageId - 1];

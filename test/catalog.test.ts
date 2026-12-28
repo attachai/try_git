@@ -2,6 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { expect, it } from "vitest";
 import type { EvolutionOption, EvolutionStep } from "../shared/types";
 import { megaFormsFor } from "../shared/mega";
+import { canDynamax, gigantamaxFormsFor } from "../shared/dynamax";
 
 it("makes all 1,025 species collectible and exposes the Eevee, Applin and regional paths", async () => {
   await env.DB.batch([
@@ -27,6 +28,8 @@ it("makes all 1,025 species collectible and exposes the Eevee, Applin and region
   const megaSpecies = dex.entries.filter(({ external_id }) => megaFormsFor(external_id).length > 0);
   expect(megaSpecies).toHaveLength(87);
   expect(megaSpecies.flatMap(({ external_id }) => megaFormsFor(external_id))).toHaveLength(96);
+  expect(dex.entries.filter(({ external_id }) => canDynamax(external_id))).toHaveLength(661);
+  expect(dex.entries.flatMap(({ external_id }) => gigantamaxFormsFor(external_id))).toHaveLength(34);
 
   const eevee = shop.find(({ id }) => id === "char_eevee")!;
   const targets = ["char_vaporeon", "char_jolteon", "char_flareon", "char_espeon", "char_umbreon", "char_leafeon", "char_glaceon", "char_sylveon"];

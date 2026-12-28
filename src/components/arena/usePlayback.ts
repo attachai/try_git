@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { FIELD_EVENTS, ITEMS, STATUS_INFO, WEATHER, type BattleEvent, type BattleState, type FieldEventKind, type Side } from "../../../shared/arena";
+import type { MaxForm } from "../../../shared/dynamax";
 import { TYPE_ICON } from "../../../shared/types";
 import { buzz, sfx } from "./sound";
 
@@ -18,7 +19,13 @@ export type Fx = {
   impact: Impact | null;
 };
 // What the cards should show while events play: which fighter is out and its HP.
-export type Display = { active: Record<Side, number>; hp: Record<Side, number[]>; mega: Record<Side, boolean[]> };
+export type Display = {
+  active: Record<Side, number>;
+  hp: Record<Side, number[]>;
+  maxHp: Record<Side, number[]>;
+  mega: Record<Side, boolean[]>;
+  maxForms: Record<Side, (MaxForm | null)[]>;
+};
 
 const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
 const COMMENTARY_MS = 1500;
@@ -29,14 +36,16 @@ const FLOAT_MS = 1200;
 const DURATION: Record<BattleEvent["kind"], number> = {
   attack: 350, special: 750, ultimate: 1400, hit: 650, miss: 550, heal: 550, status: 450, buff: 450,
   tick: 500, guard: 450, paralyzed: 450, faint: 800, switch: 550, win: 1000,
-  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000,
+  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000, max: 950, maxEnd: 350,
 };
 
 function snapshot(state: BattleState): Display {
   return {
     active: { CHILD: state.teams.CHILD.active, PARENT: state.teams.PARENT.active },
     hp: { CHILD: state.teams.CHILD.fighters.map((f) => f.hp), PARENT: state.teams.PARENT.fighters.map((f) => f.hp) },
+    maxHp: { CHILD: state.teams.CHILD.fighters.map((f) => f.stats.hp), PARENT: state.teams.PARENT.fighters.map((f) => f.stats.hp) },
     mega: { CHILD: state.teams.CHILD.fighters.map((f) => !!f.beforeMega), PARENT: state.teams.PARENT.fighters.map((f) => !!f.beforeMega) },
+    maxForms: { CHILD: state.teams.CHILD.fighters.map((f) => f.maxForm ?? null), PARENT: state.teams.PARENT.fighters.map((f) => f.maxForm ?? null) },
   };
 }
 
@@ -100,6 +109,7 @@ export function usePlayback(state: BattleState, me: Side) {
     const setHp = (event: BattleEvent) => {
       if (event.hp === undefined) return;
       current.hp[event.side] = current.hp[event.side].map((hp, i) => (i === event.index ? event.hp! : hp));
+      if (event.max !== undefined) current.maxHp[event.side][event.index] = event.max;
       showCurrent();
     };
 
@@ -141,6 +151,20 @@ export function usePlayback(state: BattleState, me: Side) {
             sprite: { [event.side]: "mega" },
             banner: { text: "💎 " + (event.move ?? "เมก้าวิวัฒนาการ"), type: "mega" },
           }));
+          break;
+        case "max":
+          current.maxForms[event.side][event.index] = event.maxForm ?? null;
+          setHp(event);
+          sfx.special();
+          setFx((fx) => ({
+            ...fx,
+            sprite: { [event.side]: "max" },
+            banner: { text: "☁️ " + (event.move ?? "Dynamax"), type: "max" },
+          }));
+          break;
+        case "maxEnd":
+          current.maxForms[event.side][event.index] = null;
+          setHp(event);
           break;
         case "hit": {
           setHp(event);

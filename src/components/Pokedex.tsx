@@ -5,6 +5,7 @@ import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./CatalogSearc
 import MegaBadge from "./MegaBadge";
 import MegaArtwork from "./MegaArtwork";
 import { megaFormsFor } from "../../shared/mega";
+import { canDynamax, gigantamaxFormsFor, maxMoveFor } from "../../shared/dynamax";
 
 type Entry = {
   id: string; external_id: string | null; name: string; image_url: string; rarity: string;
@@ -13,7 +14,7 @@ type Entry = {
 };
 type DexSet = { set: string; total: number; registered: number; bonus: number; claimed: boolean };
 type Dex = { total: number; registered: number; entries: Entry[]; sets: DexSet[] };
-type Filter = "all" | "have" | "missing" | "mega";
+type Filter = "all" | "have" | "missing" | "mega" | "dynamax" | "gigantamax";
 
 const ALL_SET = "ALL";
 // Sets shown before "ดูทั้งหมด"; the API already sorts them closest-to-complete first.
@@ -83,6 +84,8 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
   const shown = dex.entries.filter((entry) => {
     if (!matchesPokemon(entry, query)) return false;
     if (filter === "mega") return megaFormsFor(entry.external_id).length > 0;
+    if (filter === "dynamax") return canDynamax(entry.external_id);
+    if (filter === "gigantamax") return gigantamaxFormsFor(entry.external_id).length > 0;
     if (filter === "have") return entry.registered;
     if (filter === "missing") return !entry.registered;
     return true;
@@ -141,18 +144,23 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
           <button aria-pressed={filter === "have"} className={filter === "have" ? "active" : ""} onClick={() => changeFilter("have")}>มีแล้ว</button>
           <button aria-pressed={filter === "missing"} className={filter === "missing" ? "active" : ""} onClick={() => changeFilter("missing")}>ยังไม่มี</button>
           <button aria-pressed={filter === "mega"} className={filter === "mega" ? "active" : ""} onClick={() => changeFilter("mega")}>💎 เมก้า</button>
+          <button aria-pressed={filter === "dynamax"} className={filter === "dynamax" ? "active" : ""} onClick={() => changeFilter("dynamax")}>Dynamax</button>
+          <button aria-pressed={filter === "gigantamax"} className={filter === "gigantamax" ? "active" : ""} onClick={() => changeFilter("gigantamax")}>Gigantamax</button>
         </div>
         <p className="catalog-count" role="status">แสดง {Math.min(limit, shown.length)} จาก {shown.length} ตัว</p>
         <div className="dex-grid">
           {shown.slice(0, limit).map((entry) => {
             const expanded = selected === entry.id;
             const forms = expanded ? megaFormsFor(entry.external_id) : [];
+            const gmax = gigantamaxFormsFor(entry.external_id);
+            const showMax = expanded && canDynamax(entry.external_id);
+            const panels = [forms.length ? "mega-gallery-" + entry.id : "", showMax ? "max-gallery-" + entry.id : ""].filter(Boolean);
             return (
               <Fragment key={entry.id}>
                 <button
                   className={"dex-card" + (entry.registered ? "" : " missing") + (expanded ? " selected" : "")}
                   aria-expanded={expanded}
-                  aria-controls={forms.length > 0 ? "mega-gallery-" + entry.id : undefined}
+                  aria-controls={panels.join(" ") || undefined}
                   onClick={() => setSelected(expanded ? null : entry.id)}
                 >
                   <span className="dex-number">#{String(entry.external_id ?? "?").padStart(3, "0")}</span>
@@ -161,6 +169,7 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
                   <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} iconOnly />
                   <span className={"rarity rarity-" + entry.rarity.toLowerCase()}>{entry.rarity}</span>
                   <MegaBadge externalId={entry.external_id} />
+                  {gmax.length > 0 && <span className="max-badge">Gigantamax</span>}
                   {expanded && (
                     entry.registered
                       ? <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} />
@@ -177,6 +186,27 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
                           <figcaption>
                             <strong>{form.name}</strong>
                             <TypeBadges primary={form.type_primary} secondary={form.type_secondary} />
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {showMax && (
+                  <section className="dex-mega-gallery dex-max-gallery" id={"max-gallery-" + entry.id} aria-label={"ร่างยักษ์ของ " + entry.name}>
+                    <h3>☁️ ร่างยักษ์ของ {entry.name}</h3>
+                    <div className="dex-mega-forms">
+                      <figure className="dex-mega-form">
+                        <span className="max-portrait"><MegaArtwork src={entry.image_url} fallback={entry.image_url} loading="lazy" /></span>
+                        <figcaption><strong>Dynamax {entry.name}</strong><small>{maxMoveFor(entry).name}</small></figcaption>
+                      </figure>
+                      {gmax.map((form) => (
+                        <figure className="dex-mega-form" key={form.name}>
+                          <span className="max-portrait"><MegaArtwork src={form.image_url} fallback={entry.image_url} loading="lazy" /></span>
+                          <figcaption>
+                            <strong>{form.name}</strong>
+                            <TypeBadges primary={form.type_primary} secondary={form.type_secondary} />
+                            <small>{form.move}</small>
                           </figcaption>
                         </figure>
                       ))}

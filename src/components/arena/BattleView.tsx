@@ -11,6 +11,7 @@ import {
   type Action, type Side,
 } from "../../../shared/arena";
 import { typeMultiplier } from "../../../shared/battle";
+import { maxMoveFor } from "../../../shared/dynamax";
 import { TYPE_ICON } from "../../../shared/types";
 import { TOURNAMENT_STAGES } from "../../../shared/progression";
 import type { RoomResults, RoomView } from "./useRoom";
@@ -60,7 +61,9 @@ export default function BattleView({ view, onView }: Props) {
   const autoPlays = me === "PARENT" && view.room.auto_parent;
   const myTurn = state.turn === me && !state.winner && !autoPlays;
   const theme = state.theme ? THEMES[state.theme] : null;
-  const advantage = typeMultiplier(myFighter.type_primary, foeFighter);
+  const attackType = myFighter.maxForm ? maxMoveFor(myFighter).type : myFighter.type_primary;
+  const foeAttackType = foeFighter.maxForm ? maxMoveFor(foeFighter).type : foeFighter.type_primary;
+  const advantage = typeMultiplier(attackType, fighterAppearance(foeFighter));
   const { display, fx, playing, log, skip } = usePlayback(state, me);
   const [intro, setIntro] = useState(() => {
     if (state.round !== 1 || (state.eventSeq ?? 0) > 0) return -1;
@@ -283,8 +286,8 @@ export default function BattleView({ view, onView }: Props) {
           {choosingSwitch && canAct && (
             <div className="arena-bench-pick">
               {bench.map(({ fighter, index }) => {
-                const risk = typeMultiplier(foeFighter.type_primary, fighter);
-                const edge = typeMultiplier(fighter.type_primary, foeFighter);
+                const risk = typeMultiplier(foeAttackType, fighterAppearance(fighter));
+                const edge = typeMultiplier(fighter.type_primary, fighterAppearance(foeFighter));
                 return (
                   <button key={index} disabled={busy} onClick={() => act("SWITCH", index)}>
                     <MegaArtwork src={fighterAppearance(fighter).image_url} fallback={fighter.image_url} />

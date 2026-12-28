@@ -626,6 +626,20 @@ describe("arena rooms", () => {
     expect((await post(`/api/arena/rooms/${code}/action`, kid, { version: current.room.version, action: "ATTACK" })).status).toBe(409);
   });
 
+  it("accepts Gigantamax in Arena and spends the same team transformation as Mega Evolution", async () => {
+    await env.DB.prepare("UPDATE characters SET external_id = '6', name = 'Charizard', type_secondary = 'Flying' WHERE id = 'starter'").run();
+    const { kid, code, view } = await roomWithTeam(true, 0);
+    const path = `/api/arena/rooms/${code}/action`;
+    const response = await post(path, kid, { version: view.room.version, action: "GIGANTAMAX", target: 0 });
+    expect(response.status).toBe(200);
+    const after = await response.json() as View;
+    expect(after.state).toMatchObject({
+      teams: { CHILD: { maxUsed: true, fighters: [{ maxForm: { kind: "GIGANTAMAX", turns: 2 } }] } },
+    });
+    expect((await post(path, kid, { version: after.room.version, action: "MEGA", target: 0 })).status).toBe(409);
+    expect((await post(path, kid, { version: view.room.version, action: "DYNAMAX" })).status).toBe(409);
+  });
+
   it("enforces turns and rejects a stale version", async () => {
     const { parent, kid, code, view } = await roomWithTeam(false);
     const opener = view.state!.firstTurn;
