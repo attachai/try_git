@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { DAILY_ADVENTURE_LIMIT, REGIONS, STAGES, missingTypes, trainerTitle, type AdventureMonster, type AdventureRun, type AdventureView } from '../../shared/adventure';
 import { activeFighter, fighterAppearance, ultOf, ULT_MAX, WEATHER, type Action } from '../../shared/arena';
 import { typeMultiplier } from '../../shared/battle';
+import { maxMoveFor } from '../../shared/dynamax';
 import BattleStage from './arena/BattleStage';
 import { BattleCommands, BattleLog, BattleSoundToggle, BattleStatus } from './arena/BattleControls';
 import { usePlayback } from './arena/usePlayback';
@@ -30,7 +31,7 @@ function AdventureFight({ run, childName, busy, remaining, message, onAct, onBac
   const own = activeFighter(state, 'CHILD');
   const foe = activeFighter(state, 'PARENT');
   const weather = WEATHER[state.weather ?? 'CLEAR'];
-  const advantage = typeMultiplier(own.type_primary, foe);
+  const advantage = typeMultiplier(own.maxForm ? maxMoveFor(own).type : own.type_primary, fighterAppearance(foe));
   const bench = state.teams.CHILD.fighters.map((fighter, index) => ({ fighter, index }))
     .filter(({ fighter, index }) => fighter.hp > 0 && index !== state.teams.CHILD.active);
   const status = playing ? 'กำลังแสดงผลการต่อสู้' : finished ? 'จบการต่อสู้' : busy ? 'กำลังส่งคำสั่ง' : canAct ? 'ตาของคุณ · เลือกท่าได้เลย' : 'คู่แข่งกำลังเลือกท่า';

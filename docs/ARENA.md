@@ -99,6 +99,15 @@ During playback, the cards show the HP and active monster of that moment, the ba
 
 คำสั่งใช้ endpoint action เดิมโดยส่ง `{ version, action: "MEGA", target }` โดย `target` เป็นลำดับร่างเริ่มจาก 0 หากมีร่างเดียว API จะรับคำสั่งที่ละ `target` ด้วย เซิร์ฟเวอร์ตรวจตา ร่างที่เลือก และสิทธิ์ของทีมจากสถานะการต่อสู้
 
+## Dynamax และ Gigantamax
+
+- **Dynamax** ใช้ได้กับโปเกมอน 661 ตัวในรายชื่อ *Sword & Shield* และภาคเสริม โดยยกเว้น Zacian, Zamazenta และ Eternatus ภาพ Dynamax ใช้ร่างปกติพร้อมขยายขนาดและเอฟเฟกต์เมฆ [กติกาต้นฉบับ](https://swordshield.pokemon.com/en-gb/gameplay/pokemon-become-huge-dynamax/)
+- **Gigantamax** ใช้ได้กับ 32 ตัว มี 34 ตัวเลือกเมื่อนับ Urshifu ทั้งสองสไตล์และ Toxtricity ทั้งสองแบบที่หน้าตาเหมือนกัน ภาพเฉพาะร่างอ้างถึง PokéAPI Sprites และท่า G-Max ใช้ชื่อกับธาตุจากเกมต้นฉบับ [Urshifu สองสไตล์](https://swordshield.pokemon.com/en-gb/expansionpass/pokemon/gigantamax-urshifu/)
+- ในเกมนี้ทีมมีสิทธิ์แปลงร่างหนึ่งครั้งต่อการต่อสู้ร่วมกันระหว่าง Mega, Dynamax และ Gigantamax เมื่อขยายร่าง เกมใช้ท่า Max ทันทีและเพิ่ม HP สูงสุด 50% เป็นเวลา 3 ตาของฝ่ายนั้นโดยนับตาที่เปิดใช้ ระหว่างนั้นใช้ Max Move หรือ Max Guard ได้ เมื่อหมดเวลา สลับตัว หรือจบไฟต์ จะคืน HP ตามสัดส่วน ท่า Max ใช้ค่าความแรงและผลธาตุของระบบต่อสู้เดิม
+- เลือกตัวกรอง **Dynamax** หรือ **Gigantamax** ในสมุดสะสมแล้วแตะการ์ดเพื่อดูภาพและท่า ใน Arena และผจญภัยเปิดเมนูร่างยักษ์เมื่อโปเกมอนอยู่หน้าทีม
+
+ข้อมูล `shared/dynamax-species.json` เทียบรายชื่อ *Sword & Shield* รวมตัวโอนเข้ากับ PokéAPI version group 20 และ `shared/gigantamax-catalog.json` อ้างอิง PokéAPI รุ่น `acf7a9d3` โดยใช้รหัสภาพจาก PokéAPI Sprites รุ่น `d7b009d9` การแปลงร่างอยู่ใน JSON ของไฟต์และไม่เปลี่ยนตัวสะสม
+
 ## สุ่มคนเริ่มและบล็อกตัวละครในห้องดวล
 
 - เมื่อเด็กยืนยันทีมในห้องที่ผู้ปกครองเล่นเอง เซิร์ฟเวอร์สุ่มให้ทั้งสองฝ่ายมีโอกาสเริ่มก่อนเท่ากัน ผลอยู่ใน `state.firstTurn` และบันทึกการต่อสู้ รอบจะเพิ่มเมื่อทั้งสองฝั่งเล่นครบคนละตา

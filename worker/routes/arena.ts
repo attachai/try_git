@@ -52,7 +52,7 @@ const teamSchema = z.object({
 const emoteSchema = z.object({ emoji: z.enum(EMOTES) });
 const actionSchema = z.object({
   version: z.number().int().min(0),
-  action: z.enum(["ATTACK", "SPECIAL", "GUARD", "ULTIMATE", "SWITCH", "ITEM", "MEGA"]),
+  action: z.enum(["ATTACK", "SPECIAL", "GUARD", "ULTIMATE", "SWITCH", "ITEM", "MEGA", "DYNAMAX", "GIGANTAMAX"]),
   target: z.number().int().min(0).max(2).optional(),
 });
 

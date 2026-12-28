@@ -99,19 +99,33 @@ if (megaIds.length !== 87 || megaForms.length !== 96 || megaIds.some((id) => !Nu
     || megaArtworkIds.size !== 96 || [...megaArtworkIds].some((id) => !Number.isInteger(id) || id <= 1025)) {
   throw new Error("Unexpected release Mega Evolution catalog.");
 }
+const maxSpecies = JSON.parse(await readFile(new URL("../shared/dynamax-species.json", import.meta.url), "utf8"));
+const gmaxCatalog = JSON.parse(await readFile(new URL("../shared/gigantamax-catalog.json", import.meta.url), "utf8"));
+const gmaxForms = Object.values(gmaxCatalog).flat();
+const gmaxImages = new Set(gmaxForms.map((form) => form.artworkId));
+if (maxSpecies.length !== 661 || new Set(maxSpecies).size !== 661
+    || maxSpecies.some((id) => !Number.isInteger(id) || id < 1 || id > 898 || [888, 889, 890].includes(id))
+    || Object.keys(gmaxCatalog).length !== 32 || gmaxForms.length !== 34
+    || Object.keys(gmaxCatalog).some((id) => !maxSpecies.includes(Number(id)))
+    || gmaxImages.size !== 34 || [...gmaxImages].some((id) => !Number.isInteger(id) || id < 10195 || id > 10228)) {
+  throw new Error("Unexpected release Dynamax or Gigantamax catalog.");
+}
 // Verify every Mega-capable species and the Arena column without reading any room records.
 const battleQuery = `
 SELECT (SELECT COUNT(blocked_characters) FROM arena_rooms WHERE 0) AS arena_schema_probe,
-       COUNT(DISTINCT CAST(external_id AS INTEGER)) AS mega_species
+       COUNT(DISTINCT CASE WHEN CAST(external_id AS INTEGER) IN (${megaIds.join(",")}) THEN CAST(external_id AS INTEGER) END) AS mega_species,
+       COUNT(DISTINCT CASE WHEN CAST(external_id AS INTEGER) IN (${maxSpecies.join(",")}) THEN CAST(external_id AS INTEGER) END) AS dynamax_species
 FROM characters
-WHERE is_active = 1 AND CAST(external_id AS INTEGER) IN (${megaIds.join(",")})`;
+WHERE is_active = 1`;
 const [battleResponse] = JSON.parse(execFileSync("wrangler", [
   "d1", "execute", "family-reward-db-production", "--config", "wrangler.production.jsonc",
   "--remote", "--json", "--command", battleQuery,
 ], { encoding: "utf8" }));
-if (battleResponse?.results?.[0]?.arena_schema_probe !== 0 || battleResponse?.results?.[0]?.mega_species !== megaIds.length) {
-  throw new Error("Production battle schema or Mega Evolution catalog verification failed.");
+if (battleResponse?.results?.[0]?.arena_schema_probe !== 0 || battleResponse?.results?.[0]?.mega_species !== megaIds.length
+    || battleResponse?.results?.[0]?.dynamax_species !== maxSpecies.length) {
+  throw new Error("Production battle schema or transformation catalog verification failed.");
 }
 console.log(`Production D1 verified: Arena block column and ${megaIds.length} Mega-capable Pokémon for ${megaForms.length} forms.`);
 console.log(`Release Mega catalog verified: ${megaArtworkIds.size} distinct artwork references.`);
+console.log(`Production Max catalog verified: ${maxSpecies.length} Dynamax Pokémon, ${Object.keys(gmaxCatalog).length} Gigantamax Pokémon, and ${gmaxImages.size} artwork references.`);
 console.log("Production smoke test passed:", baseUrl);

@@ -1,12 +1,13 @@
 // Turn-based arena engine. Pure: callers pass a random source, so the server
 // can use crypto randomness and tests can script every roll.
 import { baseDamage, computeStats, typeMultiplier, type Stats } from "./battle";
+import { canDynamax, gigantamaxFormsFor, gmaxForm, MAX_HP_MULTIPLIER, MAX_MOVE_POWER, MAX_TURNS, maxMoveFor, type MaxForm } from "./dynamax";
 import { megaFormsFor, type MegaForm } from "./mega";
 import { TYPE_ICON } from "./types";
 
 export type Side = "CHILD" | "PARENT";
 export const ARENA_BLOCK_LIMIT = 5;
-export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM" | "MEGA";
+export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM" | "MEGA" | "DYNAMAX" | "GIGANTAMAX";
 export type StatusKind =
   | "BURN" | "POISON" | "PARALYZE" | "FREEZE" | "FEAR" | "CONFUSE" // on the target
   | "RAGE" | "ARMOR" | "SWIFT" | "EXPOSED" // on self
@@ -18,6 +19,7 @@ export type Fighter = {
   external_id?: string | null;
   // Keep the original identity and stats so the next tournament round starts fresh.
   beforeMega?: Pick<Fighter, "name" | "type_primary" | "type_secondary"> & Pick<Stats, "atk" | "def">;
+  maxForm?: MaxForm;
   // The child's owned copy (child_characters.id), used to award XP. Absent for the parent team.
   owned_id?: string;
   level?: number;
@@ -39,17 +41,18 @@ export type ThemeKind = "VOLCANO" | "BEACH" | "FOREST" | "SNOWPEAK" | "SPACE" | 
 export type FieldEventKind = "METEOR" | "LIGHTNING" | "RAINBOW" | "GIFT" | "LAVA" | "CHEER";
 // `ult` is the ultimate gauge (0–ULT_MAX); `item` is the child's one carried item.
 // Both optional so older battles still load.
-export type Team = { fighters: Fighter[]; active: number; energy: number; ult?: number; item?: { kind: ItemKind; used: boolean } };
+export type Team = { fighters: Fighter[]; active: number; energy: number; ult?: number; maxUsed?: boolean; item?: { kind: ItemKind; used: boolean } };
 // Structured record of what happened, so the UI can animate each beat in order.
 // `side` is who the event happens to; `index` is that fighter's slot in the team.
 export type BattleEvent = {
   seq: number;
   kind: "attack" | "special" | "ultimate" | "hit" | "miss" | "heal" | "status" | "buff" | "tick" | "guard" | "paralyzed"
-    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega";
+    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega" | "max" | "maxEnd";
   side: Side;
   index: number;
   hp?: number;
   max?: number;
+  maxForm?: MaxForm;
   amount?: number;
   crit?: boolean;
   multiplier?: number;
@@ -297,7 +300,9 @@ export const TOURNAMENT_HEAL = 0.6;
 
 export function carryOver(team: Team): Team {
   const next = structuredClone(team);
+  delete next.maxUsed;
   for (const fighter of next.fighters) {
+    restoreMaxHp(fighter);
     if (fighter.beforeMega) {
       const { name, type_primary, type_secondary, atk, def } = fighter.beforeMega;
       Object.assign(fighter, { name, type_primary, type_secondary });
@@ -326,7 +331,11 @@ export const activeFighter = (state: BattleState, side: Side) => state.teams[sid
 export const megaUsed = (team: Team) => team.fighters.some((fighter) => fighter.beforeMega !== undefined);
 
 // Keep the base image in saved battles. Playback chooses which appearance to show.
-export function fighterAppearance(fighter: Fighter, showMega = true) {
+export function fighterAppearance(fighter: Fighter, showMega = true, max = fighter.maxForm ?? null) {
+  if (max) {
+    const form = gmaxForm(fighter.external_id, max);
+    return form ?? { ...fighter, name: "Dynamax " + fighter.name };
+  }
   if (!fighter.beforeMega) return fighter;
   if (!showMega) return { ...fighter.beforeMega, image_url: fighter.image_url };
   const form = megaFormsFor(fighter.external_id).find((option) => option.name === fighter.name);
@@ -392,17 +401,18 @@ function hpText(fighter: Fighter) {
   return fighter.name + " (" + fighter.hp + "/" + fighter.stats.hp + ")";
 }
 
-function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, ultimate = false) {
+function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, ultimate = false, attackType?: string) {
   const attacker = activeFighter(state, side);
   const defender = activeFighter(state, other(side));
-  const icon = TYPE_ICON[attacker.type_primary] ?? "";
+  const type = attackType ?? attacker.type_primary;
+  const icon = TYPE_ICON[type] ?? "";
   const move = ultimate
     ? "ปล่อย 💥 ท่าไม้ตาย " + icon + " " + (ULTIMATE_NAMES[attacker.type_primary] ?? ULTIMATE_NAMES.Normal) + "!!"
     : special ? "ใช้ 🌟 " + icon + " " + special.name + "!" : "⚔️ โจมตี";
   const attackerIndex = state.teams[side].active;
   const defenderIndex = state.teams[other(side)].active;
   emit(state, {
-    kind: ultimate ? "ultimate" : special ? "special" : "attack", side, index: attackerIndex, type: attacker.type_primary,
+    kind: ultimate ? "ultimate" : special ? "special" : "attack", side, index: attackerIndex, type,
     move: ultimate ? ULTIMATE_NAMES[attacker.type_primary] ?? ULTIMATE_NAMES.Normal : special?.name,
   });
 
@@ -413,13 +423,13 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
     return;
   }
 
-  const multiplier = typeMultiplier(attacker.type_primary, defender);
-  const combo = COMBOS.find((entry) => entry.types.includes(attacker.type_primary) && has(defender, entry.needs));
+  const multiplier = typeMultiplier(type, fighterAppearance(defender));
+  const combo = COMBOS.find((entry) => entry.types.includes(type) && has(defender, entry.needs));
   const crit = rng() * 100 < effectiveCrit(attacker) || Boolean(combo?.crit);
   const def = special?.pierce ? 0 : effectiveDef(defender);
   let damage = baseDamage(effectiveAtk(state, side, attacker), def, multiplier, rng(), crit);
   if (special) damage = Math.round(damage * (ultimate ? ULTIMATE_POWER : special.power));
-  const field = weatherMultiplier(state.weather, attacker.type_primary);
+  const field = weatherMultiplier(state.weather, type);
   damage = Math.round(damage * field * (combo?.multiplier ?? 1));
   let guarded = false;
   if (defender.guard) {
@@ -449,7 +459,7 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
     if (combo.consume) defender.statuses = defender.statuses.filter((status) => status.kind !== combo.needs);
     if (combo.burn && defender.hp > 0) addStatus(defender, "BURN", 2);
   }
-  const mark = MARK_FROM[attacker.type_primary];
+  const mark = MARK_FROM[type];
   if (mark && defender.hp > 0 && !combo) addStatus(defender, mark, MARK_TURNS);
   if (cheer) {
     push(state, "📣 คนดูเชียร์ " + attacker.name + "! หลอดไม้ตาย +" + CHEER_ULT);
@@ -462,7 +472,7 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
   }
   emit(state, {
     kind: "hit", side: other(side), index: defenderIndex, amount: damage, hp: defender.hp, max: defender.stats.hp,
-    crit, multiplier, guarded, type: attacker.type_primary,
+    crit, multiplier, guarded, type,
   });
 
   if (!special) return;
@@ -592,6 +602,7 @@ function replaceFainted(state: BattleState) {
     const team = state.teams[side];
     const fighter = team.fighters[team.active];
     if (fighter.hp > 0) continue;
+    endMax(state, side);
     push(state, "😵 " + fighter.name + " หมดแรง!");
     emit(state, { kind: "faint", side, index: team.active });
     const next = team.fighters.findIndex((candidate) => candidate.hp > 0);
@@ -607,6 +618,41 @@ function replaceFainted(state: BattleState) {
 }
 
 export class ArenaError extends Error {}
+
+function restoreMaxHp(fighter: Fighter) {
+  if (!fighter.maxForm) return;
+  const { baseHp } = fighter.maxForm;
+  fighter.hp = fighter.hp > 0 ? Math.max(1, Math.floor(fighter.hp * baseHp / fighter.stats.hp)) : 0;
+  fighter.stats.hp = baseHp;
+  delete fighter.maxForm;
+}
+
+function endMax(state: BattleState, side: Side) {
+  const fighter = activeFighter(state, side);
+  if (!fighter.maxForm) return;
+  restoreMaxHp(fighter);
+  push(state, fighter.name + " กลับร่างปกติแล้ว");
+  emit(state, { kind: "maxEnd", side, index: state.teams[side].active, hp: fighter.hp, max: fighter.stats.hp });
+}
+
+function startMax(state: BattleState, side: Side, kind: MaxForm["kind"], target?: number) {
+  const team = state.teams[side];
+  const fighter = activeFighter(state, side);
+  if (team.maxUsed || megaUsed(team)) throw new ArenaError("ทีมใช้การแปลงร่างไปแล้ว");
+  if (fighter.hp <= 0 || !canDynamax(fighter.external_id)) throw new ArenaError("ตัวนี้ใช้ Dynamax ไม่ได้");
+  const forms = gigantamaxFormsFor(fighter.external_id);
+  const index = target ?? 0;
+  if (kind === "GIGANTAMAX" && (!forms[index] || (target === undefined && forms.length > 1))) {
+    throw new ArenaError("เลือกร่าง Gigantamax ที่ใช้ได้");
+  }
+  team.maxUsed = true;
+  fighter.maxForm = { kind, target: index, turns: MAX_TURNS, baseHp: fighter.stats.hp };
+  fighter.stats.hp = Math.round(fighter.stats.hp * MAX_HP_MULTIPLIER);
+  fighter.hp = Math.ceil(fighter.hp * fighter.stats.hp / fighter.maxForm.baseHp);
+  const appearance = fighterAppearance(fighter);
+  push(state, "☁️ แปลงร่างเป็น " + appearance.name + "!");
+  emit(state, { kind: "max", side, index: team.active, hp: fighter.hp, max: fighter.stats.hp, move: appearance.name, maxForm: { ...fighter.maxForm } });
+}
 
 function megaEvolve(fighter: Fighter, form: MegaForm) {
   const { name, type_primary, type_secondary, stats } = fighter;
@@ -624,6 +670,7 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   const next: BattleState = structuredClone(state);
   const team = next.teams[side];
   const fighter = activeFighter(next, side);
+  if (fighter.maxForm && (action === "SPECIAL" || action === "ULTIMATE")) throw new ArenaError("ระหว่างขยายร่างให้ใช้ท่า Max หรือ Max Guard");
   if (action === "SPECIAL" && team.energy < specialCost(next)) throw new ArenaError("พลังไม่พอ ต้องมี ⚡ " + specialCost(next));
   if (action === "ULTIMATE" && ultOf(team) < ULT_MAX) throw new ArenaError("หลอดไม้ตายยังไม่เต็ม");
   if (action === "SWITCH") {
@@ -633,10 +680,11 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   if (action === "ITEM" && (!team.item || team.item.used)) throw new ArenaError("ไม่มีไอเทมให้ใช้");
 
   fighter.guard = false;
+  if (action === "DYNAMAX" || action === "GIGANTAMAX") startMax(next, side, action, target);
 
   // Switching, items and Mega Evolution can still be used while paralyzed.
   if (action === "MEGA") {
-    if (megaUsed(team)) throw new ArenaError("ทีมใช้เมก้าวิวัฒนาการไปแล้ว");
+    if (megaUsed(team) || team.maxUsed) throw new ArenaError(megaUsed(team) ? "ทีมใช้เมก้าวิวัฒนาการไปแล้ว" : "ทีมใช้การแปลงร่างไปแล้ว");
     const forms = megaFormsFor(fighter.external_id);
     if (fighter.hp <= 0 || forms.length === 0) throw new ArenaError("ตัวที่กำลังสู้ไม่สามารถใช้เมก้าวิวัฒนาการได้");
     const form = target === undefined ? (forms.length === 1 ? forms[0] : undefined) : forms[target];
@@ -646,6 +694,7 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
     emit(next, { kind: "mega", side, index: team.active, move: fighter.name, type: fighter.type_primary });
   } else if (action === "SWITCH") {
     const who = side === "CHILD" ? "ลูก" : "ผู้ปกครอง";
+    endMax(next, side);
     emit(next, { kind: "recall", side, index: team.active });
     team.active = target!;
     push(next, "🔄 " + who + " เรียก " + fighter.name + " กลับ แล้วส่ง " + team.fighters[target!].name + " ออกมา!");
@@ -674,7 +723,7 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
     fighter.guard = true;
     team.energy = Math.min(ENERGY_MAX, team.energy + 1);
     gainUlt(team, ULT_ON_GUARD);
-    push(next, fighter.name + " 🛡️ ตั้งรับ! (พลัง ⚡ " + team.energy + ")");
+    push(next, fighter.name + (fighter.maxForm ? " 🛡️ Max Guard!" : " 🛡️ ตั้งรับ!") + " (พลัง ⚡ " + team.energy + ")");
     emit(next, { kind: "guard", side, index: team.active });
   } else if (action === "ULTIMATE") {
     team.ult = 0;
@@ -682,6 +731,9 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   } else if (action === "SPECIAL") {
     team.energy -= specialCost(next);
     hit(next, side, SPECIALS[fighter.type_primary] ?? SPECIALS.Normal, rng);
+  } else if (fighter.maxForm) {
+    const move = maxMoveFor(fighter);
+    hit(next, side, { name: move.name, power: MAX_MOVE_POWER }, rng, false, move.type);
   } else {
     hit(next, side, null, rng);
   }
@@ -689,8 +741,11 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   // Energy is gained at the end of your own turn, so the number shown is what you can spend.
   team.energy = Math.min(ENERGY_MAX, team.energy + 1);
   endOfTurn(next, side);
+  if (fighter.maxForm && --fighter.maxForm.turns <= 0) endMax(next, side);
   replaceFainted(next);
   if (next.winner) {
+    endMax(next, "CHILD");
+    endMax(next, "PARENT");
     next.finisher = action;
     push(next, next.winner === "CHILD" ? "🏆 ลูกชนะ!" : "🏆 ผู้ปกครองชนะ!");
     emit(next, { kind: "win", side: next.winner, index: next.teams[next.winner].active });
@@ -704,6 +759,8 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
     replaceFainted(next);
     const winner = next.winner as Side | null;
     if (winner) {
+      endMax(next, "CHILD");
+      endMax(next, "PARENT");
       push(next, winner === "CHILD" ? "🏆 ลูกชนะ!" : "🏆 ผู้ปกครองชนะ!");
       emit(next, { kind: "win", side: winner, index: next.teams[winner].active });
     }
@@ -715,11 +772,12 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
 export function chooseAiAction(state: BattleState, side: Side, rng: Rng): Action {
   const me = activeFighter(state, side);
   const foe = activeFighter(state, other(side));
+  if (me.maxForm) return me.hp < me.stats.hp * 0.35 && rng() < 0.4 ? "GUARD" : "ATTACK";
   if (ultOf(state.teams[side]) >= ULT_MAX) return "ULTIMATE";
   if (aiSwitchTarget(state, side) !== null && rng() < 0.3) return "SWITCH";
   // Brace when the other side's ultimate is ready and this monster can't take it.
   if (ultOf(state.teams[other(side)]) >= ULT_MAX && me.hp < me.stats.hp * 0.6 && rng() < 0.5) return "GUARD";
-  if (state.teams[side].energy >= specialCost(state) && (typeMultiplier(me.type_primary, foe) >= 1 || rng() < 0.5)) return "SPECIAL";
+  if (state.teams[side].energy >= specialCost(state) && (typeMultiplier(me.type_primary, fighterAppearance(foe)) >= 1 || rng() < 0.5)) return "SPECIAL";
   if (me.hp < me.stats.hp * 0.35 && rng() < 0.4) return "GUARD";
   return "ATTACK";
 }
@@ -728,7 +786,7 @@ export function chooseAiAction(state: BattleState, side: Side, rng: Rng): Action
 export function aiSwitchTarget(state: BattleState, side: Side): number | null {
   const team = state.teams[side];
   const foe = activeFighter(state, other(side));
-  if (typeMultiplier(foe.type_primary, activeFighter(state, side)) < 1.5) return null;
+  if (typeMultiplier(foe.maxForm ? maxMoveFor(foe).type : foe.type_primary, fighterAppearance(activeFighter(state, side))) < 1.5) return null;
   const index = team.fighters.findIndex((fighter, i) => i !== team.active && fighter.hp > 0 && typeMultiplier(foe.type_primary, fighter) < 1.5);
   return index === -1 ? null : index;
 }

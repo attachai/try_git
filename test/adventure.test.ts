@@ -92,6 +92,23 @@ describe('adventure campaign', () => {
     expect(resumed.active.state.teams.CHILD.fighters[0].name).toBe('Mega Tatsugiri (Stretchy Form)');
     expect(await env.DB.prepare("SELECT count(*) AS n FROM child_characters WHERE child_id = 'ad-child'").first('n')).toBe(0);
   });
+  it('lets players borrow Charizard and send a Gigantamax action through Adventure', async () => {
+    const { characters } = await (await get('/roster?stageId=1')).json<{ characters: { pickId: string; external_id?: string; loan: boolean }[] }>();
+    const loans = characters.filter(mon => mon.loan);
+    const team = ['6', '26'].map(id => loans.find(mon => mon.external_id === id)!.pickId);
+    const opened = await post('/start', { stageId: 1, team });
+    expect(opened.status).toBe(201);
+    const { run } = await opened.json<{ run: { id: string; version: number } }>();
+    const endpoint = `/runs/${run.id}/action`;
+    const response = await post(endpoint, { version: run.version, action: 'GIGANTAMAX', target: 0 });
+    expect(response.status).toBe(200);
+    const result = await response.json<{ run: { state: ReturnType<typeof startBattle> } }>();
+    expect(result.run.state.teams.CHILD.maxUsed).toBe(true);
+    expect(result.run.state.events).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'max', move: 'Gigantamax Charizard' })]));
+    expect((await post(endpoint, { version: run.version, action: 'DYNAMAX' })).status).toBe(409);
+    expect(await (await get()).json()).toMatchObject({ used: 1 });
+  });
+
   it('finishes through the action API and commits progress with the battle', async () => {
     const { run } = await (await start()).json<{ run: { id: string } }>();
     const row = await env.DB.prepare('SELECT state FROM adventure_runs WHERE id = ?').bind(run.id).first<{ state: string }>();

@@ -15,13 +15,16 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
   const active = display ? display.active[side] : team.active;
   const fighter = team.fighters[active];
   const mega = display ? display.mega[side][active] : !!fighter.beforeMega;
-  const identity = fighterAppearance(fighter, mega);
+  const maxForm = display ? display.maxForms[side][active] : fighter.maxForm ?? null;
+  const identity = fighterAppearance(fighter, mega, maxForm);
   const hp = display ? display.hp[side][active] : fighter.hp;
-  const percent = Math.round((hp / fighter.stats.hp) * 100);
+  const maxHp = display ? display.maxHp[side][active] : fighter.stats.hp;
+  const percent = Math.round((hp / maxHp) * 100);
   return (
-    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "")}>
+    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "") + (maxForm ? " is-max" : "")}>
       <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
+        {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
         {impact && <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true"><i /><i /><i /></div>}
         <div className="battle-floats" aria-hidden="true">
           {floats.map((float) => <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>)}
@@ -33,12 +36,12 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
           <TypeBadges primary={identity.type_primary} secondary={identity.type_secondary} iconOnly />
           <span className="arena-owner">{label}</span>
         </div>
-        <div className="arena-hp" role="progressbar" aria-label={"พลังชีวิต " + identity.name} aria-valuemin={0} aria-valuenow={hp} aria-valuemax={fighter.stats.hp}>
+        <div className="arena-hp" role="progressbar" aria-label={"พลังชีวิต " + identity.name} aria-valuemin={0} aria-valuenow={hp} aria-valuemax={maxHp}>
           <span className="arena-hp-chip" style={{ width: percent + "%" }} />
           <span className={"arena-hp-fill" + (percent <= 25 ? " low" : percent <= 50 ? " mid" : "")} style={{ width: percent + "%" }} />
         </div>
         <div className="arena-fighter-bottom">
-          <small>❤️ {hp}/{fighter.stats.hp}</small>
+          <small>❤️ {hp}/{maxHp}</small>
           <span className="arena-energy" role="meter" aria-label="พลังท่าพิเศษ" aria-valuemin={0} aria-valuenow={team.energy} aria-valuemax={ENERGY_MAX}>
             {Array.from({ length: ENERGY_MAX }, (_, i) => <span key={i} className={i < team.energy ? "on" : ""}>⚡</span>)}
           </span>
@@ -89,7 +92,8 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
 
   const cutinFighter = fx.cutin ? state.teams[fx.cutin.side].fighters[fx.cutin.index] : null;
   const cutinAppearance = cutinFighter && fx.cutin
-    ? fighterAppearance(cutinFighter, display?.mega[fx.cutin.side][fx.cutin.index] ?? true)
+    ? fighterAppearance(cutinFighter, display?.mega[fx.cutin.side][fx.cutin.index] ?? true,
+      display ? display.maxForms[fx.cutin.side][fx.cutin.index] : cutinFighter.maxForm ?? null)
     : null;
   return (
     <div className={"arena-stage " + fx.screen + (danger ? " danger" : "") + " stage-" + (state.weather ?? "CLEAR").toLowerCase() + (state.theme ? " theme-" + state.theme.toLowerCase() : "") + (state.winner ? " battle-finished" : state.turn === me ? " turn-mine" : " turn-foe")}>

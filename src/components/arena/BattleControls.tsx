@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { activeFighter, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
+import { activeFighter, fighterAppearance, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
 import { typeMultiplier } from "../../../shared/battle";
+import { canDynamax, gigantamaxFormsFor, MAX_HP_MULTIPLIER, MAX_TURNS, maxMoveFor } from "../../../shared/dynamax";
 import { megaFormsFor } from "../../../shared/mega";
 import { TYPE_ICON } from "../../../shared/types";
 import { TypeBadges } from "../TypeBadge";
@@ -34,7 +35,8 @@ export function BattleCommands({ state, side, disabled, onAction }: {
 }) {
   const team = state.teams[side];
   const fighter = activeFighter(state, side);
-  const advantage = typeMultiplier(fighter.type_primary, activeFighter(state, other(side)));
+  const maxMove = fighter.maxForm ? maxMoveFor(fighter) : null;
+  const advantage = typeMultiplier(maxMove?.type ?? fighter.type_primary, fighterAppearance(activeFighter(state, other(side))));
   const special = SPECIALS[fighter.type_primary] ?? SPECIALS.Normal;
   const cost = specialCost(state);
   const energyShort = team.energy < cost;
@@ -42,28 +44,31 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   const ultimateReady = ultimate >= ULT_MAX;
   const forms = megaFormsFor(fighter.external_id);
   const usedMega = megaUsed(team);
+  const gmax = gigantamaxFormsFor(fighter.external_id);
+  const maxReady = canDynamax(fighter.external_id) && !usedMega && !team.maxUsed;
   const effect = special.target ? STATUS_INFO[special.target.kind].label : special.self ? STATUS_INFO[special.self.kind].label
     : special.pierce ? "ทะลุเกราะ" : special.drain ? "ดูด HP" : special.heal ? "ฟื้น HP" : null;
 
   return (
     <div className="battle-commands" role="group" aria-label="เลือกคำสั่งต่อสู้">
       <button className="battle-command command-attack" disabled={disabled} onClick={() => onAction("ATTACK")}>
-        <span className="command-icon" aria-hidden="true">⚔️</span><span><strong>โจมตี</strong><small>พลัง +1 · ธาตุ ×{advantage}</small></span>
+        <span className="command-icon" aria-hidden="true">{maxMove ? "☁️" : "⚔️"}</span>
+        <span><strong>{maxMove?.name ?? "โจมตี"}</strong><small>{maxMove ? "ท่า Max · ไม่พลาด" : "พลัง +1"} · ธาตุ ×{advantage}</small></span>
       </button>
-      <button className="battle-command command-special" disabled={disabled || energyShort} onClick={() => onAction("SPECIAL")}>
+      <button className="battle-command command-special" disabled={disabled || energyShort || !!maxMove} onClick={() => onAction("SPECIAL")}>
         <span className="command-icon" aria-hidden="true">{TYPE_ICON[fighter.type_primary] ?? "✨"}</span>
         <span><strong>{special.name}</strong><small>{energyShort ? `ขาดพลัง ${cost - team.energy} · ใช้ ${cost}` : `ใช้ ${cost} พลัง · ไม่พลาด${effect ? ` · ${effect}` : ""}`}</small></span>
       </button>
       <button className="battle-command command-guard" disabled={disabled} onClick={() => onAction("GUARD")}>
-        <span className="command-icon" aria-hidden="true">🛡️</span><span><strong>ตั้งรับ</strong><small>ลดความเสียหายครึ่งหนึ่ง · พลัง +1</small></span>
+        <span className="command-icon" aria-hidden="true">🛡️</span><span><strong>{maxMove ? "Max Guard" : "ตั้งรับ"}</strong><small>ลดความเสียหายครึ่งหนึ่ง · พลัง +1</small></span>
       </button>
-      <button className={"battle-command command-ultimate" + (ultimateReady ? " charged" : "")} disabled={disabled || !ultimateReady} onClick={() => onAction("ULTIMATE")}>
+      <button className={"battle-command command-ultimate" + (ultimateReady && !maxMove ? " charged" : "")} disabled={disabled || !ultimateReady || !!maxMove} onClick={() => onAction("ULTIMATE")}>
         <span className="command-icon" aria-hidden="true">💥</span><span><strong>{ultimateReady ? ULTIMATE_NAMES[fighter.type_primary] ?? ULTIMATE_NAMES.Normal : "ท่าไม้ตาย"}</strong><small>{ultimateReady ? "ไม้ตายพร้อม · ไม่ใช้พลัง" : `สะสมพลังไม้ตาย ${ultimate}%`}</small></span>
       </button>
-      {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : forms.length > 0 ? (
+      {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : !team.maxUsed && forms.length > 0 ? (
         <fieldset className="mega-commands">
           <legend>💎 เมก้าวิวัฒนาการ</legend>
-          <p>เลือกได้ 1 ร่างต่อทีม · ใช้ 1 เทิร์น · ฟรี</p>
+          <p>ใช้ 1 เทิร์น · ฟรี{maxReady ? " · เลือกได้ระหว่างเมก้ากับร่างยักษ์" : ""}</p>
           <div className="mega-options">
             {forms.map((form, index) => (
               <button className="battle-command command-mega" key={form.name} disabled={disabled} onClick={() => onAction("MEGA", index)}>
@@ -77,6 +82,26 @@ export function BattleCommands({ state, side, disabled, onAction }: {
             ))}
           </div>
         </fieldset>
+      ) : null}
+      {fighter.maxForm ? (
+        <p className="max-used" role="status">☁️ เหลืออีก {fighter.maxForm.turns} ตาของคุณ · สลับตัวแล้วจะกลับร่างปกติ</p>
+      ) : team.maxUsed ? <p className="max-used">☁️ ทีมใช้ร่างยักษ์แล้ว</p> : maxReady ? (
+        <details className="max-commands">
+          <summary>☁️ {gmax.length ? "Dynamax / Gigantamax" : "Dynamax"}</summary>
+          <p>แปลงแล้วโจมตีทันที · HP สูงสุด ×{MAX_HP_MULTIPLIER} · รวม {MAX_TURNS} ตาของเรา · ฟรี</p>
+          <div className="mega-options">
+            <button className="battle-command command-max" disabled={disabled} onClick={() => onAction("DYNAMAX")}>
+              <span className="max-portrait"><MegaArtwork src={fighter.image_url} fallback={fighter.image_url} /></span>
+              <span><strong>Dynamax {fighter.name}</strong><small>{maxMoveFor(fighter).name}</small></span>
+            </button>
+            {gmax.map((form, index) => (
+              <button className="battle-command command-max" key={form.name} disabled={disabled} onClick={() => onAction("GIGANTAMAX", index)}>
+                <span className="max-portrait"><MegaArtwork src={form.image_url} fallback={fighter.image_url} /></span>
+                <span><strong>{form.name}</strong><small>{form.move}</small></span>
+              </button>
+            ))}
+          </div>
+        </details>
       ) : null}
     </div>
   );
