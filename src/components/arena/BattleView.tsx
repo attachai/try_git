@@ -14,6 +14,8 @@ import { typeMultiplier } from "../../../shared/battle";
 import { maxMoveFor } from "../../../shared/dynamax";
 import { TYPE_ICON } from "../../../shared/types";
 import { TOURNAMENT_STAGES } from "../../../shared/progression";
+import { arenaHighlights } from "../../../shared/highlights";
+import PostMatchPanel from "./PostMatchPanel";
 import type { RoomResults, RoomView } from "./useRoom";
 
 const EMOTE_FLOAT_MS = 2200;
@@ -249,6 +251,23 @@ export default function BattleView({ view, onView }: Props) {
             <span>{view.room.reward_points > 0 ? "ได้ ⭐ +" + view.room.reward_points + " คะแนน" : "วันนี้รับรางวัล Arena ครบแล้ว"}</span>
           )}
           {view.results && <Results results={view.results} />}
+          <PostMatchPanel
+            endpointBase="/api/arena/rooms/"
+            code={view.room.code}
+            mySide={me}
+            childName={view.room.child_name}
+            rematchStatus={view.room.rematch_status ?? "NONE"}
+            rematchCode={view.room.rematch_code ?? null}
+            allowKeepTeam={!tournament}
+            keepTeamLabel="ยอมรับ (ใช้ทีมเดิม)"
+            rerollLabel={view.room.rematch_status === "REQUESTED" ? "ยอมรับแก้มือ (สุ่มทีมใหม่)" : "เปิดแก้มือทันที (สุ่มทีมใหม่)"}
+            highlights={arenaHighlights(state, {
+              CHILD: view.room.child_name || "ฝั่งลูก",
+              PARENT: view.room.parent_name || "ฝั่งผู้ปกครอง",
+            })}
+            onUpdateCurrent={onView}
+            onJumpToRematch={onView}
+          />
         </div>
       ) : autoPlays ? (
         null

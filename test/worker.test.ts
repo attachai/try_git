@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { env, SELF } from "cloudflare:test";
+import { parentDailyPin } from "../worker/routes/auth";
 import { makeTeam, startBattle } from "../shared/arena";
 
 async function resetDb() {
@@ -258,7 +259,7 @@ describe("profile picker login", () => {
     expect(response.status).toBe(200);
     const body = await response.json() as { profiles: { display_name: string; has_pin: number }[] };
     const byName = Object.fromEntries(body.profiles.map((p) => [p.display_name, p.has_pin]));
-    expect(byName).toMatchObject({ Parent: 0, Kid: 1 });
+    expect(byName).toMatchObject({ Parent: 1, Kid: 1 });
     expect((await publicPost("/api/auth/family", { familyCode: "NOPE" })).status).toBe(404);
   });
 
@@ -269,11 +270,19 @@ describe("profile picker login", () => {
     expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: kid?.user_id, pin: "2222" })).status).toBe(401);
   });
 
-  it("lets a parent set a PIN and relation, then sign in with it", async () => {
+  it("uses today's Thai DDMM date as the parent PIN without any setup and lets parent update relation", async () => {
     const cookie = await setupFamily();
-    expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: "parent", pin: "4321" })).status).toBe(401);
-    expect((await post("/api/auth/profile", cookie, { pin: "4321", relation: "FATHER" })).status).toBe(200);
-    expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: "parent", pin: "4321" })).status).toBe(200);
+    // 4 August (00:30 Thailand time = 3 Aug 17:30 UTC) -> "0408"
+    expect(parentDailyPin(Date.parse("2026-08-03T17:30:00Z"))).toBe("0408");
+    // 3 August (23:59 Thailand time = 3 Aug 16:59 UTC) -> "0308"
+    expect(parentDailyPin(Date.parse("2026-08-03T16:59:00Z"))).toBe("0308");
+
+    const todayPin = parentDailyPin();
+    const yesterdayPin = parentDailyPin(Date.now() - 24 * 3600 * 1000);
+    expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: "parent", pin: yesterdayPin })).status).toBe(401);
+    expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: "parent", pin: todayPin })).status).toBe(200);
+
+    expect((await post("/api/auth/profile", cookie, { relation: "FATHER" })).status).toBe(200);
     const member = await env.DB.prepare("SELECT relation FROM family_members WHERE user_id = 'parent'").first<{ relation: string }>();
     expect(member?.relation).toBe("FATHER");
   });
@@ -285,13 +294,14 @@ describe("profile picker login", () => {
     expect((await publicPost("/api/auth/login/profile", { familyCode: "OTHER", userId: kid?.user_id, pin: "1111" })).status).toBe(401);
   });
 
-  it("adds a second parent who signs in with a PIN and can award points", async () => {
+  it("adds a second parent without a PIN who signs in with today's DDMM PIN and can award points", async () => {
     const cookie = await setupFamily();
-    const response = await post("/api/parents", cookie, { familyId: "fam_test", displayName: "Mom", relation: "MOTHER", pin: "5555" });
+    const response = await post("/api/parents", cookie, { familyId: "fam_test", displayName: "Mom", relation: "MOTHER" });
     expect(response.status).toBe(201);
     const { parent } = await response.json() as { parent: { id: string } };
 
-    const login = await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: parent.id, pin: "5555" });
+    expect((await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: parent.id, pin: "5555" })).status).toBe(401);
+    const login = await publicPost("/api/auth/login/profile", { familyCode: "TESTFAM", userId: parent.id, pin: parentDailyPin() });
     expect(login.status).toBe(200);
     const momCookie = login.headers.get("set-cookie")!.split(";")[0];
     expect((await post("/api/points", momCookie, { childId: "child", type: "EARN", amount: 10, reason: "ช่วยงาน" })).status).toBe(201);
@@ -1187,10 +1197,10 @@ describe("family editing", () => {
     expect((await post("/api/members/rename", parent, { familyId: "fam_test", userId: "nobody", displayName: "X" })).status).toBe(404);
   });
 
-  it("lets a parent leave a family once another parent with a PIN is in it", async () => {
+  it("lets a parent leave a family once another parent is in it", async () => {
     const parent = await sessionCookie("parent");
     expect((await post("/api/families/leave", parent, { familyId: "fam_test" })).status).toBe(409);
-    expect((await post("/api/parents", parent, { familyId: "fam_test", displayName: "MUM", relation: "MOTHER", pin: "2468" })).status).toBe(201);
+    expect((await post("/api/parents", parent, { familyId: "fam_test", displayName: "MUM", relation: "MOTHER" })).status).toBe(201);
     expect((await post("/api/families/leave", parent, { familyId: "fam_test" })).status).toBe(200);
     const after = await (await get("/api/families", parent)).json() as Families;
     expect(after.families).toEqual([]);

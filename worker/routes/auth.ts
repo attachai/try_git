@@ -3,6 +3,14 @@ import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
 import { createSession, destroySession, getSessionUser } from "../lib/session";
 import { hashSecret, verifySecret } from "../lib/password";
+import { thaiDay } from "./quests";
+
+// Parent profile-picker PIN rotates every day (Thailand time, UTC+7) as DDMM,
+// e.g. "0408" on 4 August, so children cannot reuse a peeked PIN the next day.
+export function parentDailyPin(now = Date.now()) {
+  const day = thaiDay(now);
+  return day.slice(8, 10) + day.slice(5, 7);
+}
 
 const devLoginSchema = z.object({
   role: z.enum(["PARENT", "CHILD"]),
@@ -32,10 +40,7 @@ const profileLoginSchema = z.object({
 export const parentRelationSchema = z.enum(["FATHER", "MOTHER", "GUARDIAN"]);
 
 const profileUpdateSchema = z.object({
-  pin: z.string().regex(/^\d{4,8}$/).optional(),
-  relation: parentRelationSchema.optional(),
-}).refine((value) => value.pin !== undefined || value.relation !== undefined, {
-  message: "Nothing to update.",
+  relation: parentRelationSchema,
 });
 
 const bootstrapSchema = z.object({
@@ -199,10 +204,10 @@ export async function authRoutes(request: Request, env: Env, pathname: string) {
       .first<{ id: string; name: string; join_code: string }>();
     if (!family) return error(404, "FAMILY_NOT_FOUND", "ไม่พบ Family Code นี้");
 
-    // Parents sign in with pin_hash, children with password_hash (their PIN).
+    // Parents sign in with the daily DDMM date PIN (no setup needed); children use password_hash.
     const profiles = await env.DB.prepare(
       `SELECT u.id, u.display_name, u.role, fm.relation, c.avatar_url,
-              CASE WHEN (u.role = 'PARENT' AND u.pin_hash IS NOT NULL)
+              CASE WHEN u.role = 'PARENT'
                      OR (u.role = 'CHILD' AND u.password_hash IS NOT NULL) THEN 1 ELSE 0 END AS has_pin
        FROM family_members fm
        JOIN users u ON u.id = fm.user_id
@@ -220,7 +225,7 @@ export async function authRoutes(request: Request, env: Env, pathname: string) {
     if (!parsed.success) return error(400, "INVALID_REQUEST", "Invalid profile or PIN.");
 
     const user = await env.DB.prepare(
-      `SELECT u.id, u.display_name, u.role, u.password_hash, u.pin_hash
+      `SELECT u.id, u.display_name, u.role, u.password_hash
        FROM families f
        JOIN family_members fm ON fm.family_id = f.id
        JOIN users u ON u.id = fm.user_id
@@ -230,11 +235,14 @@ export async function authRoutes(request: Request, env: Env, pathname: string) {
       display_name: string;
       role: "PARENT" | "CHILD";
       password_hash: string | null;
-      pin_hash: string | null;
     }>();
 
-    const secret = user?.role === "PARENT" ? user.pin_hash : user?.password_hash;
-    if (!user || !(await verifySecret(parsed.data.pin, secret))) {
+    const valid = user
+      ? user.role === "PARENT"
+        ? parsed.data.pin === parentDailyPin()
+        : await verifySecret(parsed.data.pin, user.password_hash)
+      : false;
+    if (!user || !valid) {
       return error(401, "INVALID_CREDENTIALS", "PIN ไม่ถูกต้อง");
     }
 
@@ -249,17 +257,9 @@ export async function authRoutes(request: Request, env: Env, pathname: string) {
     const parsed = profileUpdateSchema.safeParse(await readJson<unknown>(request));
     if (!parsed.success) return error(400, "INVALID_REQUEST", "Invalid profile update.");
 
-    const statements: D1PreparedStatement[] = [];
-    if (parsed.data.pin !== undefined) {
-      statements.push(env.DB.prepare("UPDATE users SET pin_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-        .bind(await hashSecret(parsed.data.pin), user.id));
-    }
-    if (parsed.data.relation !== undefined) {
-      statements.push(env.DB.prepare(
-        "UPDATE family_members SET relation = ? WHERE user_id = ? AND relation IN ('FATHER','MOTHER','GUARDIAN')",
-      ).bind(parsed.data.relation, user.id));
-    }
-    await env.DB.batch(statements);
+    await env.DB.prepare(
+      "UPDATE family_members SET relation = ? WHERE user_id = ? AND relation IN ('FATHER','MOTHER','GUARDIAN')",
+    ).bind(parsed.data.relation, user.id).run();
 
     return json({ ok: true });
   }

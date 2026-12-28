@@ -51,6 +51,10 @@ const teamSchema = z.object({
   item: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]).nullable().optional(),
 });
 const emoteSchema = z.object({ emoji: z.enum(EMOTES) });
+const rematchSchema = z.object({
+  decision: z.enum(["REQUEST", "ACCEPT", "DECLINE"]),
+  keepTeam: z.boolean().optional(),
+});
 
 type CharacterInfo = { id: string; external_id?: string | null; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
 type Room = {
@@ -62,6 +66,8 @@ type Room = {
   emotes: string | null; emote_seq: number; weather: WeatherKind | null; theme: ThemeKind | null;
   mode: "DUEL" | "TOURNAMENT"; stage: number; stage_teams: string | null; results: string | null;
   blocked_characters: string;
+  rematch_status?: "NONE" | "REQUESTED" | "ACCEPTED" | "DECLINED";
+  rematch_code?: string | null;
 };
 type Results = {
   rp: { before: number; after: number; delta: number; limited: boolean };
@@ -132,6 +138,8 @@ async function view(env: Env, room: Room, side: Side) {
       theme: room.theme,
       mode: room.mode,
       stage: room.stage,
+      rematch_status: room.rematch_status ?? "NONE",
+      rematch_code: room.rematch_code ?? null,
     },
     parent_team: JSON.parse(room.parent_team) as CharacterInfo[],
     blocked_characters: readBlocked(room),
@@ -580,7 +588,7 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     return json(room ? await view(env, room, user.role === "PARENT" ? "PARENT" : "CHILD") : { room: null });
   }
 
-  const match = pathname.match(/^\/api\/arena\/rooms\/(\d{4})(?:\/(join|team|action|cancel|emote|next|blocks))?$/);
+  const match = pathname.match(/^\/api\/arena\/rooms\/(\d{4})(?:\/(join|team|action|cancel|emote|next|blocks|rematch))?$/);
   if (!match) return null;
   const [, code, verb] = match;
   const room = await loadRoom(env, code);
@@ -738,6 +746,105 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
     ).bind(JSON.stringify(opponents), theme, weather, JSON.stringify(state), room.id, room.version).run();
     if (!result.meta.changes) return error(409, "STALE", "มีการเปลี่ยนแปลง ลองใหม่อีกครั้ง");
     return json(await view(env, (await loadRoom(env, code))!, side));
+  }
+
+  // Parent-approved 1-tap rematch: child requests, parent accepts (or starts directly) or declines.
+  if (verb === "rematch") {
+    if (room.status !== "FINISHED" || !room.child_id) return error(409, "NOT_FINISHED", "รอให้จบการต่อสู้ก่อนจึงจะขอแก้มือได้");
+    const parsed = rematchSchema.safeParse(await readJson<unknown>(request));
+    if (!parsed.success) return error(400, "INVALID_REQUEST", "คำสั่งแก้มือไม่ถูกต้อง");
+    const { decision, keepTeam } = parsed.data;
+    const currentStatus = room.rematch_status ?? "NONE";
+
+    if (decision === "REQUEST") {
+      if (side !== "CHILD") return error(403, "FORBIDDEN", "เฉพาะฝั่งลูกที่ส่งคำขอแก้มือได้");
+      if (currentStatus === "REQUESTED") return json(await view(env, room, side));
+      if (currentStatus !== "NONE") return error(409, "REMATCH_CLOSED", "ห้องนี้จัดการคำขอแก้มือไปแล้ว");
+      await env.DB.prepare(
+        "UPDATE arena_rooms SET rematch_status = 'REQUESTED', version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND rematch_status = 'NONE'",
+      ).bind(room.id).run();
+      return json(await view(env, (await loadRoom(env, code))!, side));
+    }
+
+    if (side !== "PARENT") return error(403, "FORBIDDEN", "เฉพาะผู้ปกครองเท่านั้นที่กดยอมรับหรือปฏิเสธแก้มือได้");
+
+    if (decision === "DECLINE") {
+      if (currentStatus === "ACCEPTED") return error(409, "REMATCH_CLOSED", "เริ่มห้องแก้มือไปแล้ว");
+      await env.DB.prepare(
+        "UPDATE arena_rooms SET rematch_status = 'DECLINED', version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND rematch_status IN ('NONE','REQUESTED')",
+      ).bind(room.id).run();
+      return json(await view(env, (await loadRoom(env, code))!, side));
+    }
+
+    // decision === "ACCEPT"
+    if (currentStatus === "ACCEPTED" && room.rematch_code) {
+      const existing = await loadRoom(env, room.rematch_code);
+      if (existing) return json({ next: await view(env, existing, "PARENT") });
+    }
+    const claim = await env.DB.prepare(
+      "UPDATE arena_rooms SET rematch_status = 'ACCEPTED', version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'FINISHED' AND rematch_status IN ('NONE','REQUESTED')",
+    ).bind(room.id).run();
+    if (!claim.meta.changes) return error(409, "REMATCH_CLOSED", "คำขอแก้มือถูกจัดการไปแล้ว");
+
+    const tournament = room.mode === "TOURNAMENT";
+    const all = await env.DB.prepare(
+      "SELECT id, external_id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1",
+    ).all<CharacterInfo>();
+    const allowedFor = (level: keyof typeof DIFFICULTY) =>
+      all.results.filter((monster) => (DIFFICULTY[level].rarities as readonly string[]).includes(monster.rarity));
+
+    let nextTeam: CharacterInfo[];
+    let nextStageTeams: CharacterInfo[][] | null = null;
+    if (!tournament && keepTeam) {
+      nextTeam = JSON.parse(room.parent_team) as CharacterInfo[];
+    } else {
+      const levels = tournament ? TOURNAMENT_LEVELS[room.difficulty].map((r) => r.pool) : [room.difficulty];
+      const used = new Set<string>();
+      const teams = levels.map((level) => {
+        const allowed = allowedFor(level);
+        const fresh = allowed.filter((m) => !used.has(m.id));
+        const pool = fresh.length >= PARENT_TEAM_SIZE ? fresh : allowed;
+        const picked = [...pool].sort(() => rng() - 0.5).slice(0, PARENT_TEAM_SIZE);
+        picked.forEach((m) => used.add(m.id));
+        return picked;
+      });
+      nextTeam = teams[0];
+      nextStageTeams = tournament ? teams : null;
+    }
+
+    const theme = (room.theme ?? THEME_KINDS[Math.floor(rng() * THEME_KINDS.length)]) as ThemeKind;
+    const weather = theme === "SPACE" ? "CLEAR" : rollWeather(rng, undefined, THEMES[theme].weather);
+
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const newCode = String(Math.floor(rng() * 10000)).padStart(4, "0");
+      const raidCollision = await env.DB.prepare(
+        `SELECT 1 FROM raid_rooms WHERE code = ? AND status IN ${OPEN_STATUSES} LIMIT 1`,
+      ).bind(newCode).first();
+      if (raidCollision) continue;
+      const newId = crypto.randomUUID();
+      try {
+        await env.DB.prepare(
+          `INSERT INTO arena_rooms
+             (id, code, parent_user_id, child_id, difficulty, prize, auto_parent, status, parent_team, weather, theme, mode, stage_teams, blocked_characters)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'PICKING', ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          newId, newCode, room.parent_user_id, room.child_id, room.difficulty, room.prize, room.auto_parent,
+          JSON.stringify(nextTeam), weather, theme, room.mode,
+          nextStageTeams ? JSON.stringify(nextStageTeams) : null, room.blocked_characters,
+        ).run();
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (message.includes("UNIQUE constraint failed")) continue;
+        throw cause;
+      }
+      await env.DB.prepare(
+        "UPDATE arena_rooms SET rematch_code = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+      ).bind(newCode, room.id).run();
+      const created = await loadRoom(env, newCode);
+      return json({ next: await view(env, created!, "PARENT") }, { status: 201 });
+    }
+    await env.DB.prepare("UPDATE arena_rooms SET rematch_status = ? WHERE id = ?").bind(currentStatus, room.id).run();
+    return error(503, "NO_CODE", "สร้างห้องแก้มือไม่สำเร็จ ลองอีกครั้ง");
   }
 
   return null;

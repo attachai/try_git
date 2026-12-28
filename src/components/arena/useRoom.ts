@@ -21,6 +21,8 @@ export type RoomView = {
     theme: ThemeKind | null;
     mode: "DUEL" | "TOURNAMENT";
     stage: number;
+    rematch_status?: "NONE" | "REQUESTED" | "ACCEPTED" | "DECLINED";
+    rematch_code?: string | null;
   };
   parent_team: ArenaCharacter[];
   blocked_characters?: ArenaCharacter[];
@@ -57,7 +59,9 @@ export function useRoom(initial: RoomView | null) {
   }
 
   const code = view?.room.code;
-  const open = view ? OPEN.includes(view.room.status) : false;
+  const rematchPending = view?.room.status === "FINISHED"
+    && (view.room.rematch_status === undefined || view.room.rematch_status === "NONE" || view.room.rematch_status === "REQUESTED");
+  const open = view ? OPEN.includes(view.room.status) || rematchPending : false;
   useEffect(() => {
     if (!code || !open) return;
     let active = true;

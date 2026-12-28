@@ -209,12 +209,10 @@ export default function App() {
   const [newChildName, setNewChildName] = useState("");
   const [newChildPin, setNewChildPin] = useState("");
   const [familyMessage, setFamilyMessage] = useState("");
-  const [myPin, setMyPin] = useState("");
   const [myRelation, setMyRelation] = useState<ParentRelation>("GUARDIAN");
   const [parentFamilyId, setParentFamilyId] = useState("");
   const [parentName, setParentName] = useState("");
   const [parentRelation, setParentRelation] = useState<ParentRelation>("MOTHER");
-  const [parentPin, setParentPin] = useState("");
   const [editingFamily, setEditingFamily] = useState<{ id: string; name: string; code: string } | null>(null);
   const [renaming, setRenaming] = useState<{ familyId: string; userId: string; name: string } | null>(null);
   const [message, setMessage] = useState("");
@@ -417,11 +415,10 @@ export default function App() {
     runFamilyAction(async () => {
       await api("/api/auth/profile", {
         method: "POST",
-        body: JSON.stringify({ relation: myRelation, ...(myPin ? { pin: myPin } : {}) }),
+        body: JSON.stringify({ relation: myRelation }),
       });
-      setMyPin("");
       await refreshFamilies();
-      return myPin ? "บันทึก PIN และบทบาทแล้ว ครั้งหน้าแตะรูปของคุณแล้วใส่ PIN ได้เลย" : "บันทึกบทบาทแล้ว";
+      return "บันทึกบทบาทแล้ว";
     }).catch(() => undefined);
   }
 
@@ -430,13 +427,12 @@ export default function App() {
     runFamilyAction(async () => {
       await api("/api/parents", {
         method: "POST",
-        body: JSON.stringify({ familyId: parentFamilyId || families[0]?.id, displayName: parentName, relation: parentRelation, pin: parentPin }),
+        body: JSON.stringify({ familyId: parentFamilyId || families[0]?.id, displayName: parentName, relation: parentRelation }),
       });
       const added = parentName;
       setParentName("");
-      setParentPin("");
       await refreshFamilies();
-      return "เพิ่ม " + added + " แล้ว 🎉 เข้าสู่ระบบโดยแตะรูปแล้วใส่ PIN ที่ตั้งไว้";
+      return "เพิ่ม " + added + " แล้ว 🎉 เข้าสู่ระบบโดยแตะรูปแล้วใส่ PIN วันที่+เดือนปัจจุบัน (DDMM)";
     }).catch(() => undefined);
   }
 
@@ -704,6 +700,9 @@ export default function App() {
 
             <section className="panel">
               <div className="section-heading"><h2>โปรไฟล์ของฉัน</h2><span>ใช้ตอนแตะรูปเพื่อเข้าสู่ระบบ</span></div>
+              <p className="feedback">
+                🔐 PIN ผู้ปกครองใช้ <strong>วันที่+เดือนปัจจุบัน (DDMM)</strong> เปลี่ยนอัตโนมัติทุกวัน เช่น วันที่ 4 ส.ค. คือ <code>0408</code> ไม่ต้องตั้งค่า PIN
+              </p>
               <form className="point-form" onSubmit={submitMyProfile}>
                 <label>
                   ฉันเป็น
@@ -713,17 +712,13 @@ export default function App() {
                     <option value="GUARDIAN">ผู้ปกครอง</option>
                   </select>
                 </label>
-                <label>
-                  {myMembership?.has_pin ? "เปลี่ยน PIN (เว้นว่างถ้าไม่เปลี่ยน)" : "ตั้ง PIN (ตัวเลข 4-8 หลัก)"}
-                  <input className="reason-input" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={myPin} onChange={(e) => setMyPin(e.target.value)} required={!myMembership?.has_pin} />
-                </label>
                 <button disabled={busy} className="submit-button earn" type="submit">{busy ? "กำลังบันทึก..." : "บันทึก"}</button>
               </form>
             </section>
 
             {families.length > 0 && (
               <section className="panel">
-                <div className="section-heading"><h2>เพิ่มผู้ปกครอง</h2><span>เช่น แม่ หรือ พ่อ</span></div>
+                <div className="section-heading"><h2>เพิ่มผู้ปกครอง</h2><span>เช่น แม่ หรือ พ่อ (ใช้ PIN วันที่+เดือนปัจจุบัน)</span></div>
                 <form className="point-form" onSubmit={submitAddParent}>
                   {families.length > 1 && (
                     <label>
@@ -744,10 +739,6 @@ export default function App() {
                       <option value="FATHER">พ่อ</option>
                       <option value="GUARDIAN">ผู้ปกครอง</option>
                     </select>
-                  </label>
-                  <label>
-                    PIN (ตัวเลข 4-8 หลัก)
-                    <input className="reason-input" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={parentPin} onChange={(e) => setParentPin(e.target.value)} required />
                   </label>
                   <button disabled={busy} className="submit-button earn" type="submit">{busy ? "กำลังบันทึก..." : "เพิ่มผู้ปกครอง"}</button>
                 </form>

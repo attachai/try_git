@@ -5,10 +5,14 @@ import { api } from "../../lib/api";
 import { TypeBadges } from "../TypeBadge";
 import { THEME_KINDS, THEMES, type ThemeKind } from "../../../shared/arena";
 import { TOURNAMENT_STAGES } from "../../../shared/progression";
+import { gigantamaxFormsFor } from "../../../shared/dynamax";
+import { RAID_DIFFICULTY, RAID_STAKES, RAID_TEAM_SIZE } from "../../../shared/raid";
 import ArenaHistory from "./ArenaHistory";
 import ArenaProfile from "./ArenaProfile";
 import BattleView from "./BattleView";
 import ArenaBlockPicker from "./ArenaBlockPicker";
+import RaidView from "./RaidView";
+import { useRaidRoom, type RaidViewData } from "./useRaidRoom";
 import { DIFFICULTY_LABEL, useRoom, type ArenaCharacter, type RoomView } from "./useRoom";
 
 type Difficulty = keyof typeof DIFFICULTY_LABEL;
@@ -29,13 +33,18 @@ const RARITY_ORDER = ["COMMON", "RARE", "EPIC", "LEGENDARY"];
 
 export default function ArenaParent({ kids }: Props) {
   const { view, setView } = useRoom(null);
+  const { view: raidView, setView: setRaidView } = useRaidRoom(null);
   const [loaded, setLoaded] = useState(false);
   const [difficulty, setDifficulty] = useState<Difficulty>("NORMAL");
   const [prize, setPrize] = useState(50);
   const [autoParent, setAutoParent] = useState(false);
   const [theme, setTheme] = useState<ThemeKind | "RANDOM">("RANDOM");
-  const [mode, setMode] = useState<"DUEL" | "TOURNAMENT">("DUEL");
+  const [mode, setMode] = useState<"DUEL" | "TOURNAMENT" | "RAID">("DUEL");
   const [teamMode, setTeamMode] = useState<"AUTO" | "PICK">("AUTO");
+  const [bossMode, setBossMode] = useState<"AUTO" | "PICK">("AUTO");
+  const [bossCatalog, setBossCatalog] = useState<ArenaCharacter[]>([]);
+  const [bossId, setBossId] = useState("");
+  const [stake, setStake] = useState("");
   const [catalog, setCatalog] = useState<ArenaCharacter[]>([]);
   const [picks, setPicks] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -43,18 +52,34 @@ export default function ArenaParent({ kids }: Props) {
   const [blocks, setBlocks] = useState<ArenaCharacter[]>([]);
   const [showBlockPicker, setShowBlockPicker] = useState(false);
   const [blockEdits, setBlockEdits] = useState<ArenaCharacter[] | null>(null);
-  const picking = mode === "DUEL" && teamMode === "PICK";
+  const picking = (mode === "DUEL" || mode === "RAID") && teamMode === "PICK";
+  const maxPicks = mode === "RAID" ? RAID_TEAM_SIZE : TEAM_MAX;
 
   // The allowed monsters depend on the difficulty; drop picks that no longer fit.
   useEffect(() => {
     if (!picking) return;
-    api<{ characters: ArenaCharacter[] }>("/api/arena/characters?difficulty=" + difficulty)
+    const query = mode === "RAID" ? "HARD" : difficulty;
+    api<{ characters: ArenaCharacter[] }>("/api/arena/characters?difficulty=" + query)
       .then((data) => {
         setCatalog(data.characters);
-        setPicks((current) => current.filter((id) => data.characters.some((monster) => monster.id === id)));
+        setPicks((current) => current.filter((id) => data.characters.some((monster) => monster.id === id)).slice(0, maxPicks));
       })
       .catch(() => undefined);
-  }, [picking, difficulty]);
+  }, [picking, difficulty, mode, maxPicks]);
+
+  useEffect(() => {
+    if (mode !== "RAID" || bossMode !== "PICK") return;
+    api<{ bosses: ArenaCharacter[] }>("/api/raid/bosses?difficulty=" + difficulty)
+      .then((data) => {
+        setBossCatalog(data.bosses);
+        setBossId((cur) => (data.bosses.some((b) => b.id === cur) ? cur : data.bosses[0]?.id ?? ""));
+      })
+      .catch(() => undefined);
+  }, [mode, bossMode, difficulty]);
+
+  useEffect(() => {
+    if (picks.length > maxPicks) setPicks((current) => current.slice(0, maxPicks));
+  }, [maxPicks]);
 
   const shown = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -67,16 +92,21 @@ export default function ArenaParent({ kids }: Props) {
   function togglePick(id: string) {
     setPicks((current) => current.includes(id)
       ? current.filter((item) => item !== id)
-      : current.length < TEAM_MAX ? [...current, id] : current);
+      : current.length < maxPicks ? [...current, id] : current);
   }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [historyChildId, setHistoryChildId] = useState("");
 
   useEffect(() => {
-    api<RoomView | { room: null }>("/api/arena/rooms/current")
-      .then((current) => { if (current.room) setView(current as RoomView); })
-      .catch(() => undefined)
+    Promise.all([
+      api<RoomView | { room: null }>("/api/arena/rooms/current").catch(() => ({ room: null })),
+      api<RaidViewData | { room: null }>("/api/raid/rooms/current").catch(() => ({ room: null })),
+    ])
+      .then(([arenaCur, raidCur]) => {
+        if (raidCur.room) setRaidView(raidCur as RaidViewData);
+        else if (arenaCur.room) setView(arenaCur as RoomView);
+      })
       .finally(() => setLoaded(true));
   }, []);
 
@@ -86,21 +116,41 @@ export default function ArenaParent({ kids }: Props) {
     try {
       setBusy(true);
       setMessage("");
-      setView(await api<RoomView>("/api/arena/rooms", {
-        method: "POST",
-        body: JSON.stringify({
-          difficulty, prize, autoParent, theme, mode,
-          ...(picking ? { parentTeam: picks } : {}),
-          ...(mode === "DUEL" ? { blockedCharacterIds: blocks.map((monster) => monster.id) } : {}),
-        }),
-      }));
-      setBlocks([]);
-      setShowBlockPicker(false);
+      if (mode === "RAID") {
+        setRaidView(await api<RaidViewData>("/api/raid/rooms", {
+          method: "POST",
+          body: JSON.stringify({
+            difficulty,
+            prize,
+            theme,
+            stake: stake.trim(),
+            ...(bossMode === "PICK" && bossId ? { bossId } : {}),
+            ...(picking ? { parentTeam: picks } : {}),
+          }),
+        }));
+      } else {
+        setView(await api<RoomView>("/api/arena/rooms", {
+          method: "POST",
+          body: JSON.stringify({
+            difficulty, prize, autoParent, theme, mode,
+            ...(picking ? { parentTeam: picks } : {}),
+            ...(mode === "DUEL" ? { blockedCharacterIds: blocks.map((monster) => monster.id) } : {}),
+          }),
+        }));
+        setBlocks([]);
+        setShowBlockPicker(false);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "สร้างห้องไม่สำเร็จ");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function cancelRaid() {
+    if (!raidView || !window.confirm("ปิดห้องปราบบอส " + raidView.room.code + "?")) return;
+    await api("/api/raid/rooms/" + raidView.room.code + "/cancel", { method: "POST", body: "{}" }).catch(() => undefined);
+    setRaidView(null);
   }
 
   async function saveBlocks() {
@@ -145,15 +195,67 @@ export default function ArenaParent({ kids }: Props) {
     </>
   );
 
+  if (raidView && raidView.room.status !== "CANCELLED") {
+    if (raidView.room.status === "WAITING" || raidView.room.status === "PICKING") {
+      const gmax = gigantamaxFormsFor(raidView.boss.external_id)[0];
+      return (
+        <section className="panel arena-lobby raid-lobby">
+          <div className="section-heading">
+            <h2>🤝 ห้องปราบบอสคู่</h2>
+            <span>{RAID_DIFFICULTY[raidView.room.difficulty].stars} {RAID_DIFFICULTY[raidView.room.difficulty].label} · ชนะได้ ⭐ {raidView.room.prize}</span>
+          </div>
+          {raidView.room.stake && <p className="raid-stake-banner"><strong>🎁 ข้อตกลงพิเศษ:</strong> {raidView.room.stake}</p>}
+          {raidView.room.theme && <p className="arena-status">{THEMES[raidView.room.theme].icon} {THEMES[raidView.room.theme].label}</p>}
+          <p className="muted">ให้ลูกกด "⚔️ Arena" แล้วใส่รหัส 4 หลักนี้ได้เลย</p>
+          <div className="arena-code" aria-label={"รหัสห้อง " + raidView.room.code.split("").join(" ")}>{raidView.room.code}</div>
+          <p className="arena-status">
+            {raidView.room.status === "WAITING" ? "⏳ รอลูกเข้าห้องมาร่วมทีม..." : `🤔 ${raidView.room.child_name} กำลังเลือกทีมจับคู่กับคุณ...`}
+          </p>
+          <p className="arena-label">🐉 บอสยักษ์ที่จะสู้ด้วยกัน</p>
+          <div className="arena-team-preview raid-boss-preview">
+            <div>
+              <img src={gmax?.image_url ?? raidView.boss.image_url} alt={gmax?.name ?? raidView.boss.name} />
+              <strong>{gmax?.name ?? ("บอสยักษ์ " + raidView.boss.name)}</strong>
+              <TypeBadges primary={raidView.boss.type_primary} secondary={raidView.boss.type_secondary} />
+            </div>
+          </div>
+          <p className="arena-label">🧑 ทีมของคุณ (2 ตัวช่วยลูก)</p>
+          <div className="arena-team-preview">
+            {raidView.parent_team.map((monster) => (
+              <div key={monster.id}>
+                <img src={monster.image_url} alt={monster.name} />
+                <strong>{monster.name}</strong>
+                <TypeBadges primary={monster.type_primary} secondary={monster.type_secondary} iconOnly />
+              </div>
+            ))}
+          </div>
+          <button className="link-button login-alt" onClick={cancelRaid}>ปิดห้อง</button>
+        </section>
+      );
+    }
+    return (
+      <>
+        <RaidView key={raidView.room.code} view={raidView} onView={setRaidView} />
+        {raidView.room.status === "FINISHED" && (
+          <>
+            <button className="submit-button earn arena-again" onClick={() => setRaidView(null)}>สร้างห้องใหม่</button>
+            {historyPanel}
+          </>
+        )}
+      </>
+    );
+  }
+
   if (!view || view.room.status === "CANCELLED") {
     return (
       <>
       <section className="panel">
-        <div className="section-heading"><h2>⚔️ สร้างห้อง Arena</h2><span>ให้ลูกมาท้าสู้</span></div>
+        <div className="section-heading"><h2>⚔️ สร้างห้อง Arena</h2><span>ดวลกัน หรือร่วมมือปราบบอส</span></div>
         <form className="point-form" onSubmit={create}>
-          <div className="segmented arena-mode">
+          <div className="segmented arena-mode arena-mode-3">
             <button type="button" className={mode === "DUEL" ? "active" : ""} onClick={() => setMode("DUEL")}>⚔️ ดวล 1 รอบ</button>
             <button type="button" className={mode === "TOURNAMENT" ? "active" : ""} onClick={() => setMode("TOURNAMENT")}>🏟️ ทัวร์นาเมนต์</button>
+            <button type="button" className={mode === "RAID" ? "active" : ""} onClick={() => setMode("RAID")}>🤝 ปราบบอสคู่</button>
           </div>
           {mode === "TOURNAMENT" && (
             <div className="arena-tournament-note">
@@ -162,27 +264,64 @@ export default function ArenaParent({ kids }: Props) {
               <small>ทีมลูกสู้ต่อเนื่อง ฟื้น HP 60% ระหว่างรอบ · ศัตรูเก่งขึ้นทุกรอบ</small>
             </div>
           )}
+          {mode === "RAID" && (
+            <div className="arena-tournament-note raid-mode-note">
+              <strong>🤝 พ่อแม่ + ลูก แท็กทีมปราบบอสยักษ์!</strong>
+              <small>คนละ 2 ตัว · ช่วยกันชงคอมโบตีเกราะบอสแตก · กระโดดปกป้องคู่หู · ปล่อยท่าประสานพลังคู่ 💥</small>
+            </div>
+          )}
           <div>
             <p className="arena-label">ความยาก</p>
             <div className="segmented arena-difficulty">
               {(Object.keys(DIFFICULTY_LABEL) as Difficulty[]).map((key) => (
                 <button type="button" key={key} className={difficulty === key ? "active" : ""} onClick={() => setDifficulty(key)}>
-                  {DIFFICULTY_LABEL[key]}
+                  {mode === "RAID" ? `${RAID_DIFFICULTY[key].stars} ${RAID_DIFFICULTY[key].label}` : DIFFICULTY_LABEL[key]}
                 </button>
               ))}
             </div>
-            <small className="muted">{(mode === "TOURNAMENT" ? TOURNAMENT_HINT : DIFFICULTY_HINT)[difficulty]}</small>
+            <small className="muted">
+              {mode === "RAID"
+                ? `เกราะบอส ${RAID_DIFFICULTY[difficulty].shieldLayers} ชั้น · HP บอส ×${RAID_DIFFICULTY[difficulty].hpMult}`
+                : (mode === "TOURNAMENT" ? TOURNAMENT_HINT : DIFFICULTY_HINT)[difficulty]}
+            </small>
           </div>
-          {mode === "DUEL" && (
+          {mode === "RAID" && (
             <div>
-              <p className="arena-label">ทีมของฉัน</p>
+              <p className="arena-label">🐉 บอสยักษ์</p>
+              <div className="segmented">
+                <button type="button" className={bossMode === "AUTO" ? "active" : ""} onClick={() => setBossMode("AUTO")}>🎲 สุ่มบอสให้</button>
+                <button type="button" className={bossMode === "PICK" ? "active" : ""} onClick={() => setBossMode("PICK")}>✋ เลือกบอสเอง</button>
+              </div>
+              {bossMode === "PICK" && (
+                <div className="arena-pick-grid compact raid-boss-grid">
+                  {bossCatalog.map((boss) => {
+                    const gmax = gigantamaxFormsFor(boss.external_id)[0];
+                    return (
+                      <button type="button" key={boss.id} className={"arena-pick" + (bossId === boss.id ? " picked" : "")} onClick={() => setBossId(boss.id)}>
+                        <img src={gmax?.image_url ?? boss.image_url} alt="" loading="lazy" />
+                        <strong>{gmax ? gmax.name : boss.name}</strong>
+                        <TypeBadges primary={boss.type_primary} secondary={boss.type_secondary} iconOnly />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {(mode === "DUEL" || mode === "RAID") && (
+            <div>
+              <p className="arena-label">{mode === "RAID" ? "ทีมของคุณ (1-2 ตัว ร่วมสู้กับลูก)" : "ทีมของฉัน"}</p>
               <div className="segmented">
                 <button type="button" className={teamMode === "AUTO" ? "active" : ""} onClick={() => setTeamMode("AUTO")}>🎲 สุ่มให้</button>
                 <button type="button" className={teamMode === "PICK" ? "active" : ""} onClick={() => setTeamMode("PICK")}>✋ เลือกเอง</button>
               </div>
               {picking && (
                 <div className="arena-parent-pick">
-                  <small className="muted">แตะเรียงลำดับ 1-2-3 · เลือกได้ 1-3 ตัวที่ใช้ได้ในระดับ{DIFFICULTY_LABEL[difficulty]} · ลูกจะเห็นทีมนี้ก่อนเลือกทีม</small>
+                  <small className="muted">
+                    {mode === "RAID"
+                      ? "เลือก 1-2 ตัวเพื่อไปจับคู่คอมโบกับลูก · ลูกจะเห็นทีมนี้ก่อนเลือกทีม"
+                      : `แตะเรียงลำดับ 1-2-3 · เลือกได้ 1-3 ตัวที่ใช้ได้ในระดับ${DIFFICULTY_LABEL[difficulty]} · ลูกจะเห็นทีมนี้ก่อนเลือกทีม`}
+                  </small>
                   {picks.length > 0 && (
                     <div className="arena-parent-picked">
                       {picks.map((id, index) => {
@@ -239,10 +378,31 @@ export default function ArenaParent({ kids }: Props) {
             </div>
           </div>
           <label>
-            {mode === "TOURNAMENT" ? "รางวัลถ้าลูกเป็นแชมป์ (0-200 แต้ม)" : "รางวัลถ้าลูกชนะ (0-200 แต้ม)"}
+            {mode === "TOURNAMENT" ? "รางวัลถ้าลูกเป็นแชมป์ (0-200 แต้ม)" : mode === "RAID" ? "รางวัลถ้าช่วยกันปราบบอสสำเร็จ (0-200 แต้ม)" : "รางวัลถ้าลูกชนะ (0-200 แต้ม)"}
             <input className="reason-input" type="number" inputMode="numeric" min={0} max={200} step={1} value={prize} onChange={(e) => setPrize(Number(e.target.value))} required />
-            <small className="muted">{mode === "TOURNAMENT" ? "ตกรอบได้ +10 ต่อรอบที่ไปถึง" : "แพ้ได้ +10"} · ลูกรับรางวัล Arena ได้วันละ 3 ห้อง</small>
+            <small className="muted">{mode === "TOURNAMENT" ? "ตกรอบได้ +10 ต่อรอบที่ไปถึง" : "แพ้ได้ +10"} · ลูกรับรางวัล Arena/Raid ได้วันละ 3 ห้อง</small>
           </label>
+          {mode === "RAID" && (
+            <div className="raid-stake-field">
+              <label>
+                🎁 ข้อตกลงพิเศษครอบครัว (ไม่บังคับ)
+                <input
+                  className="reason-input"
+                  maxLength={120}
+                  value={stake}
+                  onChange={(e) => setStake(e.target.value)}
+                  placeholder="เช่น ชนะบอสได้กินไอติม หรือพ่อเล่านิทานเพิ่ม 1 เรื่อง"
+                />
+              </label>
+              <div className="raid-stake-presets">
+                {RAID_STAKES.map((preset) => (
+                  <button type="button" key={preset} className={stake === preset ? "active" : ""} onClick={() => setStake(stake === preset ? "" : preset)}>
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {mode === "DUEL" && (
             <>
               <label className="arena-toggle">

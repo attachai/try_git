@@ -12,7 +12,6 @@ const addParentSchema = z.object({
   familyId: z.string().min(1),
   displayName: z.string().trim().min(1).max(80),
   relation: parentRelationSchema,
-  pin: z.string().regex(/^\d{4,8}$/),
 });
 
 const updateFamilySchema = z.object({
@@ -90,7 +89,7 @@ export async function childrenRoutes(request: Request, env: Env, pathname: strin
 
     const members = await env.DB.prepare(
       `SELECT fm.family_id, u.id AS user_id, u.display_name, u.role, fm.relation, c.id AS child_id, c.avatar_url,
-              CASE WHEN (u.role = 'PARENT' AND u.pin_hash IS NOT NULL)
+              CASE WHEN u.role = 'PARENT'
                      OR (u.role = 'CHILD' AND u.password_hash IS NOT NULL) THEN 1 ELSE 0 END AS has_pin
        FROM family_members fm
        JOIN users u ON u.id = fm.user_id
@@ -118,12 +117,12 @@ export async function childrenRoutes(request: Request, env: Env, pathname: strin
     const family = await parentFamily(env, user.id, parsed.data.familyId);
     if (!family) return error(404, "FAMILY_NOT_FOUND", "Family not found.");
 
-    // Parents added here have no email; they sign in with the profile picker PIN only.
+    // Parents added here sign in via the profile picker using the daily DDMM date PIN.
     const parentId = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO users (id, email, password_hash, pin_hash, display_name, role) VALUES (?, NULL, NULL, ?, ?, 'PARENT')",
-      ).bind(parentId, await hashSecret(parsed.data.pin), parsed.data.displayName),
+        "INSERT INTO users (id, email, password_hash, pin_hash, display_name, role) VALUES (?, NULL, NULL, NULL, ?, 'PARENT')",
+      ).bind(parentId, parsed.data.displayName),
       env.DB.prepare(
         "INSERT INTO family_members (id, family_id, user_id, relation) VALUES (?, ?, ?, ?)",
       ).bind(crypto.randomUUID(), family.id, parentId, parsed.data.relation),
@@ -190,9 +189,9 @@ export async function childrenRoutes(request: Request, env: Env, pathname: strin
     if (!family) return error(404, "FAMILY_NOT_FOUND", "Family not found.");
     const others = await env.DB.prepare(
       `SELECT count(*) AS n FROM family_members fm JOIN users u ON u.id = fm.user_id
-       WHERE fm.family_id = ? AND fm.user_id <> ? AND fm.relation IN ('FATHER','MOTHER','GUARDIAN') AND u.pin_hash IS NOT NULL`,
+       WHERE fm.family_id = ? AND fm.user_id <> ? AND fm.relation IN ('FATHER','MOTHER','GUARDIAN')`,
     ).bind(family.id, user.id).first<{ n: number }>();
-    if (!others?.n) return error(409, "LAST_PARENT", "ต้องมีผู้ปกครองคนอื่นที่ตั้ง PIN แล้วอยู่ในครอบครัวก่อน");
+    if (!others?.n) return error(409, "LAST_PARENT", "ต้องมีผู้ปกครองคนอื่นอยู่ในครอบครัวก่อน");
     await env.DB.prepare("DELETE FROM family_members WHERE family_id = ? AND user_id = ?").bind(family.id, user.id).run();
     return json({ ok: true });
   }
