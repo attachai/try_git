@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { ENERGY_MAX, fighterAppearance, other, STATUS_INFO, THEMES, ultOf, ULT_MAX, type BattleState, type Side, type Team } from "../../../shared/arena";
 import MegaArtwork from "../MegaArtwork";
-import { TypeBadges } from "../TypeBadge";
+import { TypeBadges, typeLabel } from "../TypeBadge";
+import { STELLAR } from "../../../shared/tera";
 import { sfx } from "./sound";
 import type { Display, Float, Fx, Impact } from "./usePlayback";
 
@@ -10,20 +11,30 @@ type CardProps = {
   display: Display | null; sprite?: string; floats: Float[]; impact?: Impact;
 };
 
+const TERA_COLORS: Record<string, string> = {
+  Normal: "#c2b6aa", Fire: "#f27550", Water: "#47acfd", Grass: "#74d766", Electric: "#ffe16a",
+  Ice: "#9de7fa", Fighting: "#e45664", Poison: "#b678ed", Ground: "#d3a358", Flying: "#b8a8ff",
+  Psychic: "#ff83b0", Bug: "#c0e065", Rock: "#c0a365", Ghost: "#9a78da", Dragon: "#9373ff",
+  Dark: "#9e7bb8", Steel: "#a9c5dc", Fairy: "#ffa6da", Stellar: "#aeeef8",
+};
+
 function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats, impact }: CardProps) {
   // While events play, show the fighter and HP of that moment instead of the final state.
   const active = display ? display.active[side] : team.active;
   const fighter = team.fighters[active];
   const mega = display ? display.mega[side][active] : !!fighter.beforeMega;
   const maxForm = display ? display.maxForms[side][active] : fighter.maxForm ?? null;
-  const identity = fighterAppearance(fighter, mega, maxForm);
+  const tera = display ? display.tera[side][active] : fighter.tera?.type ?? null;
+  const identity = fighterAppearance(fighter, mega, maxForm, tera);
   const hp = display ? display.hp[side][active] : fighter.hp;
   const maxHp = display ? display.maxHp[side][active] : fighter.stats.hp;
   const percent = Math.round((hp / maxHp) * 100);
   return (
-    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "") + (maxForm ? " is-max" : "")}>
+    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "") + (maxForm ? " is-max" : "")}
+      data-tera={tera ?? undefined} style={tera ? { "--tera-color": TERA_COLORS[tera] } as CSSProperties : undefined}>
       <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
+        {tera && <div className="tera-crystals" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
         {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
         {impact && <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true"><i /><i /><i /></div>}
         <div className="battle-floats" aria-hidden="true">
@@ -34,6 +45,7 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
         <div className="arena-fighter-top">
           <strong>{identity.name}{fighter.level ? <span className="level-chip">Lv.{fighter.level}</span> : null}</strong>
           <TypeBadges primary={identity.type_primary} secondary={identity.type_secondary} iconOnly />
+          {tera && <span className="tera-badge">{tera === STELLAR ? "🌟 เทรา Stellar" : "💠 เทรา " + typeLabel(tera)}</span>}
           <span className="arena-owner">{label}</span>
         </div>
         <div className="arena-hp" role="progressbar" aria-label={"พลังชีวิต " + identity.name} aria-valuemin={0} aria-valuenow={hp} aria-valuemax={maxHp}>

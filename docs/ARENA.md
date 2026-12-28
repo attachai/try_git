@@ -103,10 +103,17 @@ During playback, the cards show the HP and active monster of that moment, the ba
 
 - **Dynamax** ใช้ได้กับโปเกมอน 665 ตัว รวม 661 ตัวจาก *Sword & Shield* และภาคเสริม กับอีก 4 ตัวจาก *Masters EX* ได้แก่ Hisuian Electrode, Breloom, Camerupt และ Eelektross Zacian, Zamazenta และ Eternatus ไม่อยู่ในรายการ ภาพ Dynamax ใช้ร่างต้นทางพร้อมขยายขนาดและเอฟเฟกต์เมฆ [กติกาต้นฉบับ](https://swordshield.pokemon.com/en-gb/gameplay/pokemon-become-huge-dynamax/) · [รายชื่อ Masters EX](https://www.serebii.net/pokemonmasters/dynamax.shtml)
 - **Gigantamax** ใช้ได้กับ 32 ตัว มี 34 ตัวเลือกเมื่อนับ Urshifu ทั้งสองสไตล์และ Toxtricity ทั้งสองแบบที่หน้าตาเหมือนกัน ภาพเฉพาะร่างอ้างถึง PokéAPI Sprites และท่า G-Max ใช้ชื่อกับธาตุจากเกมต้นฉบับ [Urshifu สองสไตล์](https://swordshield.pokemon.com/en-gb/expansionpass/pokemon/gigantamax-urshifu/)
-- ในเกมนี้ทีมมีสิทธิ์แปลงร่างหนึ่งครั้งต่อการต่อสู้ร่วมกันระหว่าง Mega, Dynamax และ Gigantamax เมื่อขยายร่าง เกมใช้ท่า Max ทันทีและเพิ่ม HP สูงสุด 50% เป็นเวลา 3 ตาของฝ่ายนั้นโดยนับตาที่เปิดใช้ ระหว่างนั้นใช้ Max Move หรือ Max Guard ได้ เมื่อหมดเวลา สลับตัว หรือจบไฟต์ จะคืน HP ตามสัดส่วน ท่า Max ใช้ค่าความแรงและผลธาตุของระบบต่อสู้เดิม
+- ในเกมนี้ทีมมีสิทธิ์แปลงร่างหนึ่งครั้งต่อการต่อสู้ร่วมกันระหว่าง Mega, Dynamax, Gigantamax และเทรา เมื่อขยายร่าง เกมใช้ท่า Max ทันทีและเพิ่ม HP สูงสุด 50% เป็นเวลา 3 ตาของฝ่ายนั้นโดยนับตาที่เปิดใช้ ระหว่างนั้นใช้ Max Move หรือ Max Guard ได้ เมื่อหมดเวลา สลับตัว หรือจบไฟต์ จะคืน HP ตามสัดส่วน ท่า Max ใช้ค่าความแรงและผลธาตุของระบบต่อสู้เดิม
 - เลือกตัวกรอง **Dynamax** หรือ **Gigantamax** ในสมุดสะสมแล้วแตะการ์ดเพื่อดูภาพและท่า ใน Arena และผจญภัยเปิดเมนูร่างยักษ์เมื่อโปเกมอนอยู่หน้าทีม
 
 ข้อมูล `shared/dynamax-species.json` เทียบรายชื่อ *Sword & Shield* รวมตัวโอนเข้ากับ PokéAPI version group 20 และเพิ่มตัวที่ใช้ได้จาก *Masters EX* ส่วน `shared/gigantamax-catalog.json` อ้างอิง PokéAPI รุ่น `acf7a9d3` โดยใช้รหัสภาพจาก PokéAPI Sprites รุ่น `d7b009d9` การแปลงร่างอยู่ใน JSON ของไฟต์และไม่เปลี่ยนตัวสะสม
+
+## เทราสตัล (Terastallization)
+
+- เปิดเมนู **💠 เทราสตัล** ตอนถึงตาของคุณ เลือกได้ครบ 18 ธาตุปกติและ Stellar สำหรับโปเกมอนทุกตัว การแปลงใช้ 1 เทิร์นและไม่เสียพลัง ร่างนี้คงอยู่ตลอดไฟต์แม้สลับตัว และเริ่มเลือกใหม่ได้เมื่อขึ้นรอบใหม่ในทัวร์นาเมนต์ [Terastal ใน Pokémon Scarlet และ Violet](https://press.pokemon.com/en-CA/NEW-DETAILS-REVEALED-FOR-POKEMON-SCARLET-AND-POKEMON-VIOLET-INCLUDING-) · [Stellar ใน The Indigo Disk](https://press.pokemon.com/en-CA/The-Hidden-Treasure-of-Area-Zero-Part-2-The-Indigo-Disk-DLC-for-Pokemo)
+- ในเกมนี้เทราธาตุปกติจะเปลี่ยนธาตุป้องกันเป็นธาตุที่เลือก และเพิ่มความแรง 20% ให้ท่าธาตุนั้น ส่วน Stellar คงธาตุป้องกันเดิมและให้โบนัส 20% เมื่อใช้ท่าโจมตีครั้งแรกของแต่ละธาตุ
+- เมื่อแปลงร่างจะได้ท่า **Tera Blast** เพิ่ม ใช้พลังเท่าท่าพิเศษและโจมตีตามธาตุเทราที่เลือก ถ้าเลือก Stellar ท่านี้เป็นกลางกับคู่ต่อสู้ทั่วไปและได้เปรียบ ×2 เมื่ออีกฝ่ายแปลงเทราแล้ว
+- ใช้ endpoint action เดิมกับ `{ version, action: "TERA", target }` โดย `target` เป็นตำแหน่ง 0–18 ใน `TERA_TYPES` ส่วน `TERA_BLAST` ส่งได้โดยละ `target` ทั้งธาตุและโบนัสที่ใช้แล้วจะเก็บอยู่ในสถานะไฟต์
 
 ## สุ่มคนเริ่มและบล็อกตัวละครในห้องดวล
 

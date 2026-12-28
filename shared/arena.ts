@@ -3,11 +3,12 @@
 import { baseDamage, computeStats, typeMultiplier, type Stats } from "./battle";
 import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, gmaxForm, MAX_HP_MULTIPLIER, MAX_MOVE_POWER, MAX_TURNS, maxMoveFor, type MaxForm } from "./dynamax";
 import { megaFormsFor, type MegaForm } from "./mega";
-import { TYPE_ICON } from "./types";
+import { STELLAR, teraAttackBoost, TERA_BLAST_POWER, TERA_TYPES, type TeraForm } from "./tera";
+import { TYPE_ICON, TYPE_INFO } from "./types";
 
 export type Side = "CHILD" | "PARENT";
 export const ARENA_BLOCK_LIMIT = 5;
-export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM" | "MEGA" | "DYNAMAX" | "GIGANTAMAX";
+export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM" | "MEGA" | "DYNAMAX" | "GIGANTAMAX" | "TERA" | "TERA_BLAST";
 export type StatusKind =
   | "BURN" | "POISON" | "PARALYZE" | "FREEZE" | "FEAR" | "CONFUSE" // on the target
   | "RAGE" | "ARMOR" | "SWIFT" | "EXPOSED" // on self
@@ -20,6 +21,7 @@ export type Fighter = {
   // Keep the original identity and stats so the next tournament round starts fresh.
   beforeMega?: Pick<Fighter, "name" | "type_primary" | "type_secondary"> & Pick<Stats, "atk" | "def">;
   maxForm?: MaxForm;
+  tera?: TeraForm;
   // The child's owned copy (child_characters.id), used to award XP. Absent for the parent team.
   owned_id?: string;
   level?: number;
@@ -47,7 +49,7 @@ export type Team = { fighters: Fighter[]; active: number; energy: number; ult?: 
 export type BattleEvent = {
   seq: number;
   kind: "attack" | "special" | "ultimate" | "hit" | "miss" | "heal" | "status" | "buff" | "tick" | "guard" | "paralyzed"
-    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega" | "max" | "maxEnd";
+    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega" | "max" | "maxEnd" | "tera";
   side: Side;
   index: number;
   hp?: number;
@@ -303,6 +305,7 @@ export function carryOver(team: Team): Team {
   delete next.maxUsed;
   for (const fighter of next.fighters) {
     restoreMaxHp(fighter);
+    delete fighter.tera;
     if (fighter.beforeMega) {
       const { name, type_primary, type_secondary, atk, def } = fighter.beforeMega;
       Object.assign(fighter, { name, type_primary, type_secondary });
@@ -329,9 +332,12 @@ export function startNextStage(previous: BattleState, parent: Team, weather: Wea
 export const other = (side: Side): Side => (side === "CHILD" ? "PARENT" : "CHILD");
 export const activeFighter = (state: BattleState, side: Side) => state.teams[side].fighters[state.teams[side].active];
 export const megaUsed = (team: Team) => team.fighters.some((fighter) => fighter.beforeMega !== undefined);
+export const teraUsed = (team: Team) => team.fighters.some((fighter) => fighter.tera !== undefined);
+export const transformationUsed = (team: Team) => Boolean(team.maxUsed) || megaUsed(team) || teraUsed(team);
 
 // Keep the base image in saved battles. Playback chooses which appearance to show.
-export function fighterAppearance(fighter: Fighter, showMega = true, max = fighter.maxForm ?? null) {
+export function fighterAppearance(fighter: Fighter, showMega = true, max = fighter.maxForm ?? null, tera = fighter.tera?.type ?? null) {
+  if (tera && tera !== STELLAR) return { ...fighter, type_primary: tera, type_secondary: null };
   if (max) {
     const form = gmaxForm(fighter.external_id, max);
     return form ?? dynamaxAppearance(fighter);
@@ -340,6 +346,11 @@ export function fighterAppearance(fighter: Fighter, showMega = true, max = fight
   if (!showMega) return { ...fighter.beforeMega, image_url: fighter.image_url };
   const form = megaFormsFor(fighter.external_id).find((option) => option.name === fighter.name);
   return { ...fighter, image_url: form?.image_url ?? fighter.image_url };
+}
+
+export function battleTypeMultiplier(type: string, defender: Fighter) {
+  if (type === STELLAR) return defender.tera ? 2 : 1;
+  return typeMultiplier(type, fighterAppearance(defender));
 }
 const has = (fighter: Fighter, kind: StatusKind) => fighter.statuses.some((status) => status.kind === kind);
 const aliveCount = (team: Team) => team.fighters.filter((fighter) => fighter.hp > 0).length;
@@ -405,6 +416,7 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
   const attacker = activeFighter(state, side);
   const defender = activeFighter(state, other(side));
   const type = attackType ?? attacker.type_primary;
+  const teraBoost = teraAttackBoost(attacker.tera, type);
   const icon = TYPE_ICON[type] ?? "";
   const move = ultimate
     ? "ปล่อย 💥 ท่าไม้ตาย " + icon + " " + (ULTIMATE_NAMES[attacker.type_primary] ?? ULTIMATE_NAMES.Normal) + "!!"
@@ -423,14 +435,14 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
     return;
   }
 
-  const multiplier = typeMultiplier(type, fighterAppearance(defender));
+  const multiplier = battleTypeMultiplier(type, defender);
   const combo = COMBOS.find((entry) => entry.types.includes(type) && has(defender, entry.needs));
   const crit = rng() * 100 < effectiveCrit(attacker) || Boolean(combo?.crit);
   const def = special?.pierce ? 0 : effectiveDef(defender);
   let damage = baseDamage(effectiveAtk(state, side, attacker), def, multiplier, rng(), crit);
   if (special) damage = Math.round(damage * (ultimate ? ULTIMATE_POWER : special.power));
   const field = weatherMultiplier(state.weather, type);
-  damage = Math.round(damage * field * (combo?.multiplier ?? 1));
+  damage = Math.round(damage * field * (combo?.multiplier ?? 1) * teraBoost);
   let guarded = false;
   if (defender.guard) {
     damage = Math.max(1, Math.round(damage / 2));
@@ -516,7 +528,7 @@ function endOfTurn(state: BattleState, side: Side) {
   fighter.statuses = fighter.statuses
     .map((status) => ({ ...status, turns: status.turns - 1 }))
     .filter((status) => status.turns > 0);
-  if (state.theme === "BEACH" && fighter.type_primary === "Water" && fighter.hp > 0) {
+  if (state.theme === "BEACH" && fighterAppearance(fighter).type_primary === "Water" && fighter.hp > 0) {
     heal(state, side, Math.max(1, Math.round(fighter.stats.hp * BEACH_HEAL)), "🌊");
   }
 }
@@ -565,7 +577,7 @@ function roundStart(state: BattleState, rng: Rng) {
     fieldEvent(state, "LAVA");
     for (const side of ["CHILD", "PARENT"] as Side[]) {
       const fighter = activeFighter(state, side);
-      if (fighter.type_primary !== "Fire") hurt(state, side, Math.round(fighter.stats.hp * LAVA_DAMAGE), "🌋");
+      if (fighterAppearance(fighter).type_primary !== "Fire") hurt(state, side, Math.round(fighter.stats.hp * LAVA_DAMAGE), "🌋");
     }
   }
 
@@ -638,7 +650,7 @@ function endMax(state: BattleState, side: Side) {
 function startMax(state: BattleState, side: Side, kind: MaxForm["kind"], target?: number) {
   const team = state.teams[side];
   const fighter = activeFighter(state, side);
-  if (team.maxUsed || megaUsed(team)) throw new ArenaError("ทีมใช้การแปลงร่างไปแล้ว");
+  if (transformationUsed(team)) throw new ArenaError("ทีมใช้การแปลงร่างไปแล้ว");
   if (fighter.hp <= 0 || !canDynamax(fighter.external_id)) throw new ArenaError("ตัวนี้ใช้ Dynamax ไม่ได้");
   const forms = gigantamaxFormsFor(fighter.external_id);
   const index = target ?? 0;
@@ -670,8 +682,9 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   const next: BattleState = structuredClone(state);
   const team = next.teams[side];
   const fighter = activeFighter(next, side);
+  if (action === "TERA_BLAST" && !fighter.tera) throw new ArenaError("แปลงร่างเทราก่อนใช้ Tera Blast");
   if (fighter.maxForm && (action === "SPECIAL" || action === "ULTIMATE")) throw new ArenaError("ระหว่างขยายร่างให้ใช้ท่า Max หรือ Max Guard");
-  if (action === "SPECIAL" && team.energy < specialCost(next)) throw new ArenaError("พลังไม่พอ ต้องมี ⚡ " + specialCost(next));
+  if ((action === "SPECIAL" || action === "TERA_BLAST") && team.energy < specialCost(next)) throw new ArenaError("พลังไม่พอ ต้องมี ⚡ " + specialCost(next));
   if (action === "ULTIMATE" && ultOf(team) < ULT_MAX) throw new ArenaError("หลอดไม้ตายยังไม่เต็ม");
   if (action === "SWITCH") {
     const bench = target === undefined ? undefined : team.fighters[target];
@@ -682,9 +695,17 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   fighter.guard = false;
   if (action === "DYNAMAX" || action === "GIGANTAMAX") startMax(next, side, action, target);
 
-  // Switching, items and Mega Evolution can still be used while paralyzed.
-  if (action === "MEGA") {
-    if (megaUsed(team) || team.maxUsed) throw new ArenaError(megaUsed(team) ? "ทีมใช้เมก้าวิวัฒนาการไปแล้ว" : "ทีมใช้การแปลงร่างไปแล้ว");
+  // Switching, items and transformations can still be used while paralyzed.
+  if (action === "TERA") {
+    if (transformationUsed(team)) throw new ArenaError("ทีมใช้การแปลงร่างไปแล้ว");
+    const type = target === undefined ? undefined : TERA_TYPES[target];
+    if (!type || fighter.hp <= 0) throw new ArenaError("เลือกธาตุเทราให้ตัวที่กำลังสู้");
+    fighter.tera = { type, boostedTypes: [] };
+    const label = TYPE_INFO[type]?.th ?? type;
+    push(next, "💠 " + fighter.name + " แปลงร่างเทราธาตุ" + label + "!");
+    emit(next, { kind: "tera", side, index: team.active, type, move: "เทรา" + label });
+  } else if (action === "MEGA") {
+    if (transformationUsed(team)) throw new ArenaError(megaUsed(team) ? "ทีมใช้เมก้าวิวัฒนาการไปแล้ว" : "ทีมใช้การแปลงร่างไปแล้ว");
     const forms = megaFormsFor(fighter.external_id);
     if (fighter.hp <= 0 || forms.length === 0) throw new ArenaError("ตัวที่กำลังสู้ไม่สามารถใช้เมก้าวิวัฒนาการได้");
     const form = target === undefined ? (forms.length === 1 ? forms[0] : undefined) : forms[target];
@@ -728,6 +749,9 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
   } else if (action === "ULTIMATE") {
     team.ult = 0;
     hit(next, side, SPECIALS[fighter.type_primary] ?? SPECIALS.Normal, rng, true);
+  } else if (action === "TERA_BLAST" && fighter.tera) {
+    team.energy -= specialCost(next);
+    hit(next, side, { name: "Tera Blast", power: TERA_BLAST_POWER }, rng, false, fighter.tera.type);
   } else if (action === "SPECIAL") {
     team.energy -= specialCost(next);
     hit(next, side, SPECIALS[fighter.type_primary] ?? SPECIALS.Normal, rng);
@@ -777,7 +801,10 @@ export function chooseAiAction(state: BattleState, side: Side, rng: Rng): Action
   if (aiSwitchTarget(state, side) !== null && rng() < 0.3) return "SWITCH";
   // Brace when the other side's ultimate is ready and this monster can't take it.
   if (ultOf(state.teams[other(side)]) >= ULT_MAX && me.hp < me.stats.hp * 0.6 && rng() < 0.5) return "GUARD";
-  if (state.teams[side].energy >= specialCost(state) && (typeMultiplier(me.type_primary, fighterAppearance(foe)) >= 1 || rng() < 0.5)) return "SPECIAL";
+  if (state.teams[side].energy >= specialCost(state)) {
+    if (me.tera && battleTypeMultiplier(me.tera.type, foe) > battleTypeMultiplier(me.type_primary, foe)) return "TERA_BLAST";
+    if (battleTypeMultiplier(me.type_primary, foe) >= 1 || rng() < 0.5) return "SPECIAL";
+  }
   if (me.hp < me.stats.hp * 0.35 && rng() < 0.4) return "GUARD";
   return "ATTACK";
 }
@@ -786,8 +813,9 @@ export function chooseAiAction(state: BattleState, side: Side, rng: Rng): Action
 export function aiSwitchTarget(state: BattleState, side: Side): number | null {
   const team = state.teams[side];
   const foe = activeFighter(state, other(side));
-  if (typeMultiplier(foe.maxForm ? maxMoveFor(foe).type : foe.type_primary, fighterAppearance(activeFighter(state, side))) < 1.5) return null;
-  const index = team.fighters.findIndex((fighter, i) => i !== team.active && fighter.hp > 0 && typeMultiplier(foe.type_primary, fighter) < 1.5);
+  const attackType = foe.maxForm ? maxMoveFor(foe).type : foe.type_primary;
+  if (battleTypeMultiplier(attackType, activeFighter(state, side)) < 1.5) return null;
+  const index = team.fighters.findIndex((fighter, i) => i !== team.active && fighter.hp > 0 && battleTypeMultiplier(attackType, fighter) < 1.5);
   return index === -1 ? null : index;
 }
 

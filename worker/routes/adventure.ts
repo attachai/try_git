@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Env } from '../types';
 import { getSessionUser } from '../lib/session';
 import { error, json, readJson } from '../lib/http';
+import { battleActionSchema } from '../lib/battle-action';
 import { thaiDay } from './quests';
 import { typeMultiplier } from '../../shared/battle';
 import { aiTurn, applyAction, ArenaError, makeTeam, startBattle, type BattleState } from '../../shared/arena';
@@ -12,7 +13,7 @@ type Monster = Omit<AdventureMonster, 'pickId' | 'loan'>;
 type CatalogMonster = Omit<Monster, 'level'>;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const startSchema = z.object({ stageId: z.number().int().min(1).max(120), team: z.array(z.string().min(1).max(160)).min(1).max(3) });
-const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH', 'MEGA', 'DYNAMAX', 'GIGANTAMAX']), target: z.number().int().min(0).max(2).optional() });
+const actionSchema = battleActionSchema.refine(({ action }) => action !== 'ITEM');
 const decode = (row: Row): AdventureRun => ({ id: row.id, stage_id: row.stage_id, state: JSON.parse(row.state), version: row.version, status: row.status, stars: row.stars, xp: row.xp });
 async function roster(env: Env, childId: string, stageId: number) {
   const stage = STAGES[stageId - 1];

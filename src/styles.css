@@ -83,6 +83,7 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 .type-badges { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .element-normal { background: #f1f5f9; color: #475569; }
 .element-fire { background: #ffedd5; color: #9a3412; }
+.element-stellar { background: linear-gradient(115deg, #fff0c2, #f8d7ff 45%, #d0f8ff); color: #442763; }
 .element-water { background: #dbeafe; color: #1d4ed8; }
 .element-grass { background: #dcfce7; color: #166534; }
 .element-electric { background: #fef9c3; color: #854d0e; }
@@ -1151,6 +1152,36 @@ select { width: 100%; border: 1px solid #dbe2ea; border-radius: 14px; padding: 1
 .battle-status p > span { width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
 .battle-status button { flex: none; padding: 6px 8px; border: 0; border-radius: 9px; background: #fff; color: #493c93; min-height: 36px; font-size: 12px; font-weight: 800; }
 .battle-commands { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tera-commands, .tera-used, .tera-blast { grid-column: 1 / -1; }
+.tera-commands { min-width: 0; padding: 8px 10px; color: #16486d; border: 1px solid #9bd7ee; background: #edfafe; border-radius: 14px; }
+.tera-commands summary { cursor: pointer; padding: 5px 0; font-weight: 800; }
+.tera-commands p, .tera-used { margin: 5px 0; font-size: .82rem; }
+.tera-commands label { display: block; font-weight: 700; margin-bottom: 4px; }
+.tera-select { display: flex; flex-wrap: wrap; gap: 8px; }
+.tera-select select { min-width: 0; flex: 1 1 145px; min-height: 44px; padding: 6px 8px; border-radius: 10px; border: 1px solid #6da6c1; background: white; color: #183a54; }
+.tera-select .command-tera { min-height: 44px; }
+.command-tera:not(:disabled) { color: #fff; background: linear-gradient(145deg, #28688b, #334783); }
+.tera-badge { display: inline-block; padding: 2px 5px; border-radius: 5px; color: #124f6c; background: #d3f6ff; font-size: .7rem; font-weight: 800; }
+.arena-stage [data-tera] .arena-sprite img { filter: drop-shadow(0 0 7px var(--tera-color)) drop-shadow(0 2px 6px var(--tera-color)); }
+.tera-crystals { position: absolute; inset: 0; pointer-events: none; }
+.tera-crystals i { position: absolute; width: 18%; height: 27%; clip-path: polygon(50% 0, 100% 48%, 50% 100%, 0 52%); background: linear-gradient(125deg, #fff 8%, var(--tera-color) 42%, #435788 52%, var(--tera-color) 72%, white); }
+.tera-crystals i:nth-child(1) { left: 42%; top: -17%; }
+.tera-crystals i:nth-child(2) { left: 23%; top: -4%; transform: rotate(-24deg) scale(.75); }
+.tera-crystals i:nth-child(3) { left: 62%; top: -4%; transform: rotate(24deg) scale(.75); }
+.tera-crystals i:nth-child(4) { left: -5%; top: 33%; transform: rotate(16deg) scale(.45); }
+.tera-crystals i:nth-child(5) { right: -6%; top: 48%; transform: rotate(-16deg) scale(.45); }
+[data-tera="Stellar"] .tera-crystals i { background: conic-gradient(from 35deg, #7eeaff, #b278ff, #ff8a97, #fff1a3, #7eeaff); }
+.arena-stage .fx-tera .tera-crystals { animation: tera-crystallize 800ms ease-out both; }
+.arena-stage .move-tera { background: linear-gradient(120deg, #135772, #554797); color: white; }
+.flash-stellar { background: linear-gradient(115deg, #77dfff66, #b278ff53, #fff1a343); }
+@keyframes tera-crystallize {
+  from { opacity: .25; transform: scale(.72); }
+  55% { opacity: 1; transform: scale(1.16); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-stage .fx-tera .tera-crystals { animation: none; }
+}
 .arena-block-picker { display: grid; gap: 9px; margin-block: 7px; }
 .arena-block-picker p { margin-block: 0; }
 .arena-block-picker > .catalog-toggle { justify-self: start; }

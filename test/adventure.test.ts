@@ -109,6 +109,23 @@ describe('adventure campaign', () => {
     expect(await (await get()).json()).toMatchObject({ used: 1 });
   });
 
+  it('saves Stellar on a loaner and resumes the same Tera battle without spending another attempt', async () => {
+    const { run } = await (await start()).json<{ run: { id: string; version: number } }>();
+    const path = `/runs/${run.id}/action`;
+    expect((await post(path, { version: run.version, action: 'TERA' })).status).toBe(400);
+    expect((await post(path, { version: run.version, action: 'TERA', target: 19 })).status).toBe(400);
+    const response = await post(path, { version: run.version, action: 'TERA', target: 18 });
+    expect(response.status).toBe(200);
+    const { run: transformed } = await response.json<{ run: { version: number; state: ReturnType<typeof startBattle> } }>();
+    expect(transformed.state.teams.CHILD.fighters[0]).toMatchObject({ type_primary: 'Electric', tera: { type: 'Stellar' } });
+    expect(transformed.state.events).toContainEqual(expect.objectContaining({ kind: 'tera', type: 'Stellar' }));
+    expect((await post(path, { version: run.version, action: 'TERA', target: 0 })).status).toBe(409);
+    expect((await post(path, { version: transformed.version, action: 'DYNAMAX' })).status).toBe(409);
+    expect(await (await get()).json()).toMatchObject({
+      used: 1, active: { id: run.id, state: { teams: { CHILD: { fighters: [{ tera: { type: 'Stellar' } }] } } } },
+    });
+  });
+
   it('finishes through the action API and commits progress with the battle', async () => {
     const { run } = await (await start()).json<{ run: { id: string } }>();
     const row = await env.DB.prepare('SELECT state FROM adventure_runs WHERE id = ?').bind(run.id).first<{ state: string }>();

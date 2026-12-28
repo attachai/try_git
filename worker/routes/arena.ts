@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Env } from "../types";
 import { error, json, readJson } from "../lib/http";
+import { battleActionSchema as actionSchema } from "../lib/battle-action";
 import { getSessionUser, type SessionUser } from "../lib/session";
 import { thaiDay } from "./quests";
 import {
@@ -50,11 +51,6 @@ const teamSchema = z.object({
   item: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]).nullable().optional(),
 });
 const emoteSchema = z.object({ emoji: z.enum(EMOTES) });
-const actionSchema = z.object({
-  version: z.number().int().min(0),
-  action: z.enum(["ATTACK", "SPECIAL", "GUARD", "ULTIMATE", "SWITCH", "ITEM", "MEGA", "DYNAMAX", "GIGANTAMAX"]),
-  target: z.number().int().min(0).max(2).optional(),
-});
 
 type CharacterInfo = { id: string; external_id?: string | null; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
 type Room = {

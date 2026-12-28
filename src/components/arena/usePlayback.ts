@@ -25,6 +25,7 @@ export type Display = {
   maxHp: Record<Side, number[]>;
   mega: Record<Side, boolean[]>;
   maxForms: Record<Side, (MaxForm | null)[]>;
+  tera: Record<Side, (string | null)[]>;
 };
 
 const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
@@ -36,7 +37,7 @@ const FLOAT_MS = 1200;
 const DURATION: Record<BattleEvent["kind"], number> = {
   attack: 350, special: 750, ultimate: 1400, hit: 650, miss: 550, heal: 550, status: 450, buff: 450,
   tick: 500, guard: 450, paralyzed: 450, faint: 800, switch: 550, win: 1000,
-  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000, max: 950, maxEnd: 350,
+  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000, max: 950, maxEnd: 350, tera: 950,
 };
 
 function snapshot(state: BattleState): Display {
@@ -46,6 +47,7 @@ function snapshot(state: BattleState): Display {
     maxHp: { CHILD: state.teams.CHILD.fighters.map((f) => f.stats.hp), PARENT: state.teams.PARENT.fighters.map((f) => f.stats.hp) },
     mega: { CHILD: state.teams.CHILD.fighters.map((f) => !!f.beforeMega), PARENT: state.teams.PARENT.fighters.map((f) => !!f.beforeMega) },
     maxForms: { CHILD: state.teams.CHILD.fighters.map((f) => f.maxForm ?? null), PARENT: state.teams.PARENT.fighters.map((f) => f.maxForm ?? null) },
+    tera: { CHILD: state.teams.CHILD.fighters.map((f) => f.tera?.type ?? null), PARENT: state.teams.PARENT.fighters.map((f) => f.tera?.type ?? null) },
   };
 }
 
@@ -150,6 +152,16 @@ export function usePlayback(state: BattleState, me: Side) {
             ...fx,
             sprite: { [event.side]: "mega" },
             banner: { text: "💎 " + (event.move ?? "เมก้าวิวัฒนาการ"), type: "mega" },
+          }));
+          break;
+        case "tera":
+          current.tera[event.side][event.index] = event.type ?? null;
+          showCurrent();
+          sfx.special();
+          setFx((fx) => ({
+            ...fx,
+            sprite: { [event.side]: "tera" },
+            banner: { text: "💠 " + (event.move ?? "เทราสตัล"), type: "tera" },
           }));
           break;
         case "max":
