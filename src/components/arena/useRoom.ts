@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import type { BattleState, Side, ThemeKind, WeatherKind } from "../../../shared/arena";
 
-export type ArenaCharacter = { id: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
+export type ArenaCharacter = { id: string; external_id?: string | null; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null };
 export type RoomView = {
   room: {
     code: string;
@@ -23,6 +23,7 @@ export type RoomView = {
     stage: number;
   };
   parent_team: ArenaCharacter[];
+  blocked_characters?: ArenaCharacter[];
   stage_teams: ArenaCharacter[][] | null;
   results: RoomResults | null;
   state: BattleState | null;
@@ -48,11 +49,10 @@ export const DIFFICULTY_LABEL = { EASY: "ง่าย", NORMAL: "กลาง", 
 export function useRoom(initial: RoomView | null) {
   const [view, setView] = useState<RoomView | null>(initial);
   // A poll is worth re-rendering when the battle moved or a new emoji arrived.
-  const seen = useRef(initial ? initial.room.version + ":" + initial.room.emote_seq : "");
-  const key = (next: RoomView) => next.room.version + ":" + next.room.emote_seq;
+  const seen = useRef(initial);
 
   function accept(next: RoomView | null) {
-    seen.current = next ? key(next) : "";
+    seen.current = next;
     setView(next);
   }
 
@@ -60,12 +60,18 @@ export function useRoom(initial: RoomView | null) {
   const open = view ? OPEN.includes(view.room.status) : false;
   useEffect(() => {
     if (!code || !open) return;
+    let active = true;
     const timer = window.setInterval(() => {
       api<RoomView>("/api/arena/rooms/" + code)
-        .then((next) => { if (key(next) !== seen.current) accept(next); })
+        .then((next) => {
+          const current = seen.current?.room;
+          if (!active || current?.code !== code) return;
+          if (next.room.version >= current.version && next.room.emote_seq >= current.emote_seq
+              && (next.room.version > current.version || next.room.emote_seq > current.emote_seq)) accept(next);
+        })
         .catch(() => undefined);
     }, POLL_MS);
-    return () => window.clearInterval(timer);
+    return () => { active = false; window.clearInterval(timer); };
   }, [code, open]);
 
   return { view, setView: accept };

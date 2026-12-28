@@ -41,7 +41,7 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
   if (pathname === "/api/collection" && request.method === "GET") {
     const result = await env.DB.prepare(
       `SELECT cc.id AS child_character_id, cc.acquired_at, cc.acquisition_type, cc.level, cc.xp,
-              c.id AS character_id, c.name, c.slug, c.type_primary, c.type_secondary,
+              c.id AS character_id, c.external_id, c.name, c.slug, c.type_primary, c.type_secondary,
               c.image_url, c.rarity,
               (SELECT json_group_array(json_object(
                  'id', id, 'name', name, 'image_url', image_url, 'rarity', rarity,

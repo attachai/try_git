@@ -6,6 +6,7 @@ import GachaBox from "./components/GachaBox";
 import Pokedex from "./components/Pokedex";
 import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./components/CatalogSearch";
 import { TypeBadges } from "./components/TypeBadge";
+import MegaBadge from "./components/MegaBadge";
 import { TYPE_INFO, type EvolutionOption, type EvolutionStep } from "../shared/types";
 import StatBlock, { LevelBar } from "./components/StatBlock";
 import ArenaParent from "./components/arena/ArenaParent";
@@ -33,6 +34,7 @@ type ShopCharacter = {
 };
 type CollectionItem = {
   child_character_id: string; character_id: string; name: string; slug: string;
+  external_id?: string | null;
   type_primary: string; type_secondary?: string | null; image_url: string; rarity: string;
   evolution_options: EvolutionOption[];
   level: number; xp: number;
@@ -924,6 +926,7 @@ export default function App() {
             {isChild && childTab === "collection" && (
               <section className="panel">
                 <div className="section-heading"><h2>ทีมของฉัน</h2><span>{collection.length} ตัว</span></div>
+                {collection.length > 0 && <p className="muted">💎 ตัวที่มีป้ายเมก้าสามารถแปลงร่างชั่วคราวระหว่างต่อสู้ได้</p>}
                 {collection.length === 0 ? <p className="muted">ยังไม่มีโปเกมอน <button className="link-button" onClick={() => setChildTab("shop")}>ไปเลือกที่ร้านค้า</button></p> : (
                   <div className="character-grid">
                     {collection.map((item) => (
@@ -931,6 +934,7 @@ export default function App() {
                         <div className="character-art image-art"><img src={item.image_url} alt={item.name} loading="lazy" /></div>
                         <div className="card-row"><h3>{item.name}</h3><span className={"rarity rarity-" + item.rarity.toLowerCase()}>{item.rarity}</span></div>
                         <div className="type-row"><TypeBadges primary={item.type_primary} secondary={item.type_secondary} /></div>
+                        <MegaBadge externalId={item.external_id} showForms />
                         <LevelBar level={item.level} xp={item.xp} />
                         <StatBlock monster={item} />
                         <CollectionEvolution

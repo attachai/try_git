@@ -12,20 +12,23 @@ type Monster = Omit<AdventureMonster, 'pickId' | 'loan'>;
 type CatalogMonster = Omit<Monster, 'level'>;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const startSchema = z.object({ stageId: z.number().int().min(1).max(120), team: z.array(z.string().min(1).max(160)).min(1).max(3) });
-const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH']), target: z.number().int().min(0).max(2).optional() });
+const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH', 'MEGA']), target: z.number().int().min(0).max(2).optional() });
 const decode = (row: Row): AdventureRun => ({ id: row.id, stage_id: row.stage_id, state: JSON.parse(row.state), version: row.version, status: row.status, stars: row.stars, xp: row.xp });
 async function roster(env: Env, childId: string, stageId: number) {
   const stage = STAGES[stageId - 1];
-  const [owned, progress] = await Promise.all([
-    env.DB.prepare(`SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, cc.level, cc.id AS pickId
+  const [owned, progress, megaLoan] = await Promise.all([
+    env.DB.prepare(`SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, cc.level, cc.id AS pickId
       FROM child_characters cc JOIN characters c ON c.id = cc.character_id WHERE cc.child_id = ? AND cc.status = 'OWNED' AND c.is_active = 1`).bind(childId).all<Monster & { pickId: string }>(),
     env.DB.prepare('SELECT cleared FROM adventure_progress WHERE child_id = ?').bind(childId).first<{ cleared: number }>(),
+    // Give new players one free way to try both Mega forms.
+    env.DB.prepare(`SELECT id, external_id, name, image_url, 'COMMON' AS rarity, type_primary, type_secondary
+      FROM characters WHERE external_id = '6' AND is_active = 1 ORDER BY id LIMIT 1`).first<CatalogMonster>(),
   ]);
   const level = Math.min(10, 1 + Math.floor((progress?.cleared ?? 0) / 15));
   // For each type, prefer the matching primary type and rarity, then fall back to any match.
   const loanRarities = (progress?.cleared ?? 0) >= 75 ? ['EPIC'] : (progress?.cleared ?? 0) >= 30 ? ['RARE', 'EPIC'] : ['COMMON', 'RARE'];
   const loanTypes = [...new Set([...stage.requiredTypes, 'Electric', 'Water', 'Grass', 'Fire'])];
-  const loans = await env.DB.prepare(`SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
+  const loans = await env.DB.prepare(`SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
     FROM json_each(?) AS needed
     JOIN characters c ON c.id = COALESCE(
       (SELECT candidate.id FROM characters candidate
@@ -37,10 +40,11 @@ async function roster(env: Env, childId: string, stageId: number) {
        ORDER BY candidate.price DESC, candidate.id LIMIT 1)
     )
     ORDER BY needed.key`).bind(JSON.stringify(loanTypes), JSON.stringify(loanRarities)).all<CatalogMonster>();
-  const unique = [...new Map(loans.results.map(mon => [mon.id, mon])).values()];
+  const unique = new Map(loans.results.map(mon => [mon.id, mon]));
+  if (megaLoan && !unique.has(megaLoan.id)) unique.set(megaLoan.id, megaLoan);
   return [
     ...owned.results.map(mon => ({ ...mon, pickId: 'owned:' + mon.pickId, loan: false })),
-    ...unique.map(mon => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true })),
+    ...Array.from(unique.values(), mon => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true })),
   ];
 }
 async function view(env: Env, childId: string) {

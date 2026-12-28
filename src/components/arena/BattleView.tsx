@@ -207,6 +207,7 @@ export default function BattleView({ view, onView }: Props) {
         ))}
       />
 
+      {state.round === 1 && state.firstTurn && <p className="arena-first-turn">🎲 {state.firstTurn === me ? "คุณได้เริ่มก่อน" : SIDE_LABEL[state.firstTurn] + "ได้เริ่มก่อน"}</p>}
       <BattleStatus text={turnStatus} ready={canAct && !busy} onSkip={intro >= 0 ? finishIntro : playing ? skip : undefined} />
 
       {state.winner && !finished ? (

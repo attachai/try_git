@@ -90,4 +90,19 @@ if (catalog?.species !== 1025 || catalog.dex_numbers !== 1025 || catalog.obtaina
 }
 
 console.log("Production D1 verified: 1,025 obtainable Pokémon and eight Eevee evolutions.");
+
+// Resolve the new room column without reading any room records.
+const battleQuery = `
+SELECT (SELECT COUNT(blocked_characters) FROM arena_rooms WHERE 0) AS arena_schema_probe,
+       COUNT(DISTINCT CAST(external_id AS INTEGER)) AS mega_species
+FROM characters
+WHERE is_active = 1 AND CAST(external_id AS INTEGER) IN (3, 6, 9, 94, 150, 282, 448)`;
+const [battleResponse] = JSON.parse(execFileSync("wrangler", [
+  "d1", "execute", "family-reward-db-production", "--config", "wrangler.production.jsonc",
+  "--remote", "--json", "--command", battleQuery,
+], { encoding: "utf8" }));
+if (battleResponse?.results?.[0]?.arena_schema_probe !== 0 || battleResponse?.results?.[0]?.mega_species !== 7) {
+  throw new Error("Production battle schema or Mega Evolution catalog verification failed.");
+}
+console.log("Production D1 verified: Arena block column and all seven Mega-capable Pokémon.");
 console.log("Production smoke test passed:", baseUrl);

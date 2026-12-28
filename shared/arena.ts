@@ -1,10 +1,12 @@
 // Turn-based arena engine. Pure: callers pass a random source, so the server
 // can use crypto randomness and tests can script every roll.
 import { baseDamage, computeStats, typeMultiplier, type Stats } from "./battle";
+import { megaFormsFor, type MegaForm } from "./mega";
 import { TYPE_ICON } from "./types";
 
 export type Side = "CHILD" | "PARENT";
-export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM";
+export const ARENA_BLOCK_LIMIT = 5;
+export type Action = "ATTACK" | "SPECIAL" | "GUARD" | "ULTIMATE" | "SWITCH" | "ITEM" | "MEGA";
 export type StatusKind =
   | "BURN" | "POISON" | "PARALYZE" | "FREEZE" | "FEAR" | "CONFUSE" // on the target
   | "RAGE" | "ARMOR" | "SWIFT" | "EXPOSED" // on self
@@ -13,6 +15,9 @@ export type StatusKind =
 export type Status = { kind: StatusKind; turns: number };
 export type Fighter = {
   id: string;
+  external_id?: string | null;
+  // Keep the original identity and stats so the next tournament round starts fresh.
+  beforeMega?: Pick<Fighter, "name" | "type_primary" | "type_secondary"> & Pick<Stats, "atk" | "def">;
   // The child's owned copy (child_characters.id), used to award XP. Absent for the parent team.
   owned_id?: string;
   level?: number;
@@ -40,7 +45,7 @@ export type Team = { fighters: Fighter[]; active: number; energy: number; ult?: 
 export type BattleEvent = {
   seq: number;
   kind: "attack" | "special" | "ultimate" | "hit" | "miss" | "heal" | "status" | "buff" | "tick" | "guard" | "paralyzed"
-    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field";
+    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega";
   side: Side;
   index: number;
   hp?: number;
@@ -59,6 +64,7 @@ export type BattleEvent = {
 };
 export type BattleState = {
   turn: Side;
+  firstTurn?: Side;
   round: number;
   teams: Record<Side, Team>;
   log: string[];
@@ -274,14 +280,15 @@ export function parentLevelFor(childLevels: number[]) {
   return Math.max(1, Math.floor(childLevels.reduce((sum, level) => sum + level, 0) / childLevels.length));
 }
 
-export function startBattle(child: Team, parent: Team, weather: WeatherKind = "CLEAR", theme?: ThemeKind): BattleState {
+export function startBattle(child: Team, parent: Team, weather: WeatherKind = "CLEAR", theme?: ThemeKind, firstTurn?: Side): BattleState {
   const space = theme === "SPACE";
   const state: BattleState = {
-    turn: "CHILD", round: 1, teams: { CHILD: child, PARENT: parent }, log: [], winner: null,
+    turn: firstTurn ?? "CHILD", firstTurn, round: 1, teams: { CHILD: child, PARENT: parent }, log: [], winner: null,
     weather: space ? "CLEAR" : weather, weatherUntil: space ? undefined : 1 + WEATHER_ROUNDS,
     theme, fieldEvents: 0, tally: { CHILD: emptyTally(), PARENT: emptyTally() },
   };
   push(state, "⚔️ เริ่มการต่อสู้! " + child.fighters[0].name + " ปะทะ " + parent.fighters[0].name);
+  if (firstTurn) push(state, firstTurn === "CHILD" ? "🎲 สุ่มแล้ว ลูกได้เริ่มก่อน!" : "🎲 สุ่มแล้ว ผู้ปกครองได้เริ่มก่อน!");
   return state;
 }
 
@@ -291,6 +298,12 @@ export const TOURNAMENT_HEAL = 0.6;
 export function carryOver(team: Team): Team {
   const next = structuredClone(team);
   for (const fighter of next.fighters) {
+    if (fighter.beforeMega) {
+      const { name, type_primary, type_secondary, atk, def } = fighter.beforeMega;
+      Object.assign(fighter, { name, type_primary, type_secondary });
+      Object.assign(fighter.stats, { atk, def });
+      delete fighter.beforeMega;
+    }
     fighter.hp = Math.min(fighter.stats.hp, fighter.hp + Math.round(fighter.stats.hp * TOURNAMENT_HEAL));
     fighter.statuses = [];
     fighter.guard = false;
@@ -310,6 +323,7 @@ export function startNextStage(previous: BattleState, parent: Team, weather: Wea
 
 export const other = (side: Side): Side => (side === "CHILD" ? "PARENT" : "CHILD");
 export const activeFighter = (state: BattleState, side: Side) => state.teams[side].fighters[state.teams[side].active];
+export const megaUsed = (team: Team) => team.fighters.some((fighter) => fighter.beforeMega !== undefined);
 const has = (fighter: Fighter, kind: StatusKind) => fighter.statuses.some((status) => status.kind === kind);
 const aliveCount = (team: Team) => team.fighters.filter((fighter) => fighter.hp > 0).length;
 // Only a team that has lost members gets the comeback boost; solo teams get extra HP instead.
@@ -586,6 +600,16 @@ function replaceFainted(state: BattleState) {
 
 export class ArenaError extends Error {}
 
+function megaEvolve(fighter: Fighter, form: MegaForm) {
+  const { name, type_primary, type_secondary, stats } = fighter;
+  fighter.beforeMega = { name, type_primary, type_secondary, atk: stats.atk, def: stats.def };
+  fighter.name = form.name;
+  fighter.type_primary = form.type_primary;
+  fighter.type_secondary = form.type_secondary;
+  stats.atk += Math.round(stats.atk * form.attackBonus / 100);
+  stats.def += Math.round(stats.def * form.defenseBonus / 100);
+}
+
 export function applyAction(state: BattleState, side: Side, action: Action, rng: Rng, target?: number): BattleState {
   if (state.winner) throw new ArenaError("การต่อสู้จบแล้ว");
   if (state.turn !== side) throw new ArenaError("ยังไม่ถึงตาคุณ");
@@ -602,8 +626,17 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
 
   fighter.guard = false;
 
-  // Switching and items work even while paralyzed, so they're a real escape.
-  if (action === "SWITCH") {
+  // Switching, items and Mega Evolution can still be used while paralyzed.
+  if (action === "MEGA") {
+    if (megaUsed(team)) throw new ArenaError("ทีมใช้เมก้าวิวัฒนาการไปแล้ว");
+    const forms = megaFormsFor(fighter.external_id);
+    if (fighter.hp <= 0 || forms.length === 0) throw new ArenaError("ตัวที่กำลังสู้ไม่สามารถใช้เมก้าวิวัฒนาการได้");
+    const form = target === undefined ? (forms.length === 1 ? forms[0] : undefined) : forms[target];
+    if (!form) throw new ArenaError("เลือกร่างเมก้าที่ต้องการ");
+    megaEvolve(fighter, form);
+    push(next, "💎 เมก้าวิวัฒนาการเป็น " + fighter.name + "!");
+    emit(next, { kind: "mega", side, index: team.active, move: fighter.name, type: fighter.type_primary });
+  } else if (action === "SWITCH") {
     const who = side === "CHILD" ? "ลูก" : "ผู้ปกครอง";
     emit(next, { kind: "recall", side, index: team.active });
     team.active = target!;
@@ -656,7 +689,7 @@ export function applyAction(state: BattleState, side: Side, action: Action, rng:
     return next;
   }
   next.turn = other(side);
-  if (next.turn === "CHILD") {
+  if (next.turn === (next.firstTurn ?? "CHILD")) {
     next.round += 1;
     roundStart(next, rng);
     // Hazards can knock monsters out too (re-read: TS thinks winner is still null here).

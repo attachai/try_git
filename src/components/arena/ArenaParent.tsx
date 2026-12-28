@@ -8,6 +8,7 @@ import { TOURNAMENT_STAGES } from "../../../shared/progression";
 import ArenaHistory from "./ArenaHistory";
 import ArenaProfile from "./ArenaProfile";
 import BattleView from "./BattleView";
+import ArenaBlockPicker from "./ArenaBlockPicker";
 import { DIFFICULTY_LABEL, useRoom, type ArenaCharacter, type RoomView } from "./useRoom";
 
 type Difficulty = keyof typeof DIFFICULTY_LABEL;
@@ -39,6 +40,9 @@ export default function ArenaParent({ kids }: Props) {
   const [picks, setPicks] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
+  const [blocks, setBlocks] = useState<ArenaCharacter[]>([]);
+  const [showBlockPicker, setShowBlockPicker] = useState(false);
+  const [blockEdits, setBlockEdits] = useState<ArenaCharacter[] | null>(null);
   const picking = mode === "DUEL" && teamMode === "PICK";
 
   // The allowed monsters depend on the difficulty; drop picks that no longer fit.
@@ -82,9 +86,35 @@ export default function ArenaParent({ kids }: Props) {
     try {
       setBusy(true);
       setMessage("");
-      setView(await api<RoomView>("/api/arena/rooms", { method: "POST", body: JSON.stringify({ difficulty, prize, autoParent, theme, mode, ...(picking ? { parentTeam: picks } : {}) }) }));
+      setView(await api<RoomView>("/api/arena/rooms", {
+        method: "POST",
+        body: JSON.stringify({
+          difficulty, prize, autoParent, theme, mode,
+          ...(picking ? { parentTeam: picks } : {}),
+          ...(mode === "DUEL" ? { blockedCharacterIds: blocks.map((monster) => monster.id) } : {}),
+        }),
+      }));
+      setBlocks([]);
+      setShowBlockPicker(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "สร้างห้องไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveBlocks() {
+    if (!view || !blockEdits || busy) return;
+    try {
+      setBusy(true);
+      setMessage("");
+      setView(await api<RoomView>("/api/arena/rooms/" + view.room.code + "/blocks", {
+        method: "POST",
+        body: JSON.stringify({ version: view.room.version, blockedCharacterIds: blockEdits.map((monster) => monster.id) }),
+      }));
+      setBlockEdits(null);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "บันทึกรายการบล็อกไม่สำเร็จ");
     } finally {
       setBusy(false);
     }
@@ -93,6 +123,7 @@ export default function ArenaParent({ kids }: Props) {
   async function cancel() {
     if (!view || !window.confirm("ปิดห้อง " + view.room.code + "?")) return;
     await api("/api/arena/rooms/" + view.room.code + "/cancel", { method: "POST", body: "{}" }).catch(() => undefined);
+    setBlockEdits(null);
     setView(null);
   }
 
@@ -213,10 +244,19 @@ export default function ArenaParent({ kids }: Props) {
             <small className="muted">{mode === "TOURNAMENT" ? "ตกรอบได้ +10 ต่อรอบที่ไปถึง" : "แพ้ได้ +10"} · ลูกรับรางวัล Arena ได้วันละ 3 ห้อง</small>
           </label>
           {mode === "DUEL" && (
-            <label className="arena-toggle">
-              <input type="checkbox" checked={autoParent} onChange={(e) => setAutoParent(e.target.checked)} />
-              ให้ระบบเล่นแทนฉัน
-            </label>
+            <>
+              <label className="arena-toggle">
+                <input type="checkbox" checked={autoParent} onChange={(e) => setAutoParent(e.target.checked)} />
+                ให้ระบบเล่นแทนฉัน
+              </label>
+              {!autoParent && <p className="muted">เมื่อทั้งสองคนพร้อม เกมจะสุ่มว่าใครได้เริ่มก่อน</p>}
+              <div>
+                <button type="button" className="catalog-toggle" aria-expanded={showBlockPicker} onClick={() => setShowBlockPicker(!showBlockPicker)}>
+                  🔒 บล็อกโปเกมอน ({blocks.length} ตัว)
+                </button>
+                {showBlockPicker && <ArenaBlockPicker selected={blocks} onChange={setBlocks} disabled={busy} />}
+              </div>
+            </>
           )}
           <button disabled={busy || (picking && picks.length === 0)} className="submit-button earn" type="submit">
             {busy ? "กำลังสร้าง..." : picking && picks.length === 0 ? "เลือกทีมอย่างน้อย 1 ตัว" : "สร้างห้อง"}
@@ -242,6 +282,21 @@ export default function ArenaParent({ kids }: Props) {
         <p className="arena-status">
           {view.room.status === "WAITING" ? "⏳ รอลูกเข้าห้อง..." : "🤔 " + view.room.child_name + " กำลังเลือกทีม..."}
         </p>
+        {view.room.mode === "DUEL" && (
+          <div className="arena-block-picker">
+            <p>🔒 {(view.blocked_characters ?? []).map((monster) => monster.name).join(", ") || "ยังไม่มีโปเกมอนที่ถูกบล็อก"}</p>
+            {blockEdits ? (
+              <>
+                <ArenaBlockPicker selected={blockEdits} onChange={setBlockEdits} disabled={busy} />
+                <div className="arena-block-chips">
+                  <button type="button" className="catalog-toggle" disabled={busy} onClick={() => { void saveBlocks(); }}>บันทึกรายการบล็อก</button>
+                  <button type="button" className="link-button" disabled={busy} onClick={() => { setBlockEdits(null); setMessage(""); }}>ยกเลิก</button>
+                </div>
+                {message && <p className="feedback" role="alert">{message}</p>}
+              </>
+            ) : <button type="button" className="catalog-toggle" onClick={() => setBlockEdits(view.blocked_characters ?? [])}>แก้รายการบล็อก</button>}
+          </div>
+        )}
         {(view.stage_teams ?? [view.parent_team]).map((team, round) => (
           <div key={round}>
             <p className="arena-label">
