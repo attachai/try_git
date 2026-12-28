@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { setTimeout as wait } from "node:timers/promises";
 
 const baseUrl = process.env.CLOUDFLARE_PRODUCTION_URL?.replace(/\/$/, "");
 if (!baseUrl) {
@@ -19,26 +20,42 @@ if (!body?.ok) {
   throw new Error("Health endpoint did not return ok=true");
 }
 
-const home = await fetch(baseUrl, { cache: "no-store" });
-if (!home.ok) {
-  throw new Error("Application root failed with HTTP " + home.status);
-}
-
+const releaseAssets = (html) => [...html.matchAll(/(?:src|href)=["']?(\/assets\/[\w./-]+\.(?:js|css))/g)].map((match) => match[1]);
 const builtHtml = await readFile(new URL("../dist/client/index.html", import.meta.url), "utf8");
-const assets = [...builtHtml.matchAll(/(?:src|href)="(\/assets\/[^"\s]+\.(?:js|css))"/g)].map((match) => match[1]);
+const assets = releaseAssets(builtHtml);
 if (!assets.some((asset) => asset.endsWith(".js")) || !assets.some((asset) => asset.endsWith(".css"))) {
   throw new Error("The built page is missing its JavaScript or stylesheet.");
 }
 
-const liveHtml = await home.text();
-await Promise.all(assets.map(async (asset) => {
-  if (!liveHtml.includes(asset)) throw new Error("Production page is missing the release asset " + asset);
-  const response = await fetch(new URL(asset, home.url));
-  const expectedType = asset.endsWith(".css") ? "text/css" : "javascript";
-  if (!response.ok || !response.headers.get("content-type")?.includes(expectedType)) {
-    throw new Error("Production asset failed the HTTP or content type check: " + asset);
+async function verifyFrontend() {
+  const home = await fetch(baseUrl, { cache: "no-store", headers: { accept: "text/html" } });
+  if (!home.ok) throw new Error("Application root failed with HTTP " + home.status);
+  const liveAssets = releaseAssets(await home.text());
+  const missing = assets.filter((asset) => !liveAssets.includes(asset));
+  if (missing.length) {
+    const edge = home.headers.get("cf-cache-status") ?? "unspecified";
+    throw new Error(`Production page is missing release assets ${missing.join(", ")}; served ${liveAssets.join(", ") || "none"} (edge cache: ${edge})`);
   }
-}));
+  await Promise.all(assets.map(async (asset) => {
+    const response = await fetch(new URL(asset, home.url));
+    const expectedType = asset.endsWith(".css") ? "text/css" : "javascript";
+    if (!response.ok || !response.headers.get("content-type")?.includes(expectedType)) {
+      throw new Error(`Production asset did not load: ${asset} (HTTP ${response.status})`);
+    }
+  }));
+}
+
+// Allow the production endpoint to settle after the Worker version changes.
+for (let attempt = 1; ; attempt++) {
+  try {
+    await verifyFrontend();
+    break;
+  } catch (error) {
+    if (attempt === 7) throw error;
+    console.log(`Waiting for production assets (${attempt}/6): ${error.message}`);
+    await wait(5000);
+  }
+}
 console.log("Production frontend verified:", assets.join(", "));
 
 const catalogQuery = `
