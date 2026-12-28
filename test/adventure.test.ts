@@ -73,8 +73,8 @@ describe('adventure campaign', () => {
   it('finishes through the action API and commits progress with the battle', async () => {
     const { run } = await (await start()).json<{ run: { id: string } }>();
     const row = await env.DB.prepare('SELECT state FROM adventure_runs WHERE id = ?').bind(run.id).first<{ state: string }>();
-    const state = JSON.parse(row!.state);
-    state.teams.PARENT.fighters.forEach((fighter: { hp: number; stats: { evade: number } }) => { fighter.hp = 1; fighter.stats.evade = 0; });
+    const state: ReturnType<typeof startBattle> = JSON.parse(row!.state);
+    state.teams.PARENT.fighters.forEach((fighter) => { fighter.hp = 1; fighter.stats.eva = 0; });
     await env.DB.prepare('UPDATE adventure_runs SET state = ? WHERE id = ?').bind(JSON.stringify(state), run.id).run();
     const result = await post(`/runs/${run.id}/action`, { version: 0, action: 'ATTACK' });
     expect(result.status).toBe(200);

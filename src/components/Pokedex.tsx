@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { TypeBadges, typeLabel } from "./TypeBadge";
+import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./CatalogSearch";
 
 type Entry = {
   id: string; external_id: string | null; name: string; image_url: string; rarity: string;
@@ -33,6 +34,8 @@ type Props = {
 export default function Pokedex({ onChanged, onCelebrate }: Props) {
   const [dex, setDex] = useState<Dex | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(CATALOG_PAGE_SIZE);
   const [selected, setSelected] = useState<string | null>(null);
   const [showAllSets, setShowAllSets] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,7 +46,7 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
   }
 
   useEffect(() => {
-    load().catch(() => undefined);
+    load().catch(() => setMessage("โหลดสมุดสะสมไม่สำเร็จ"));
   }, []);
 
   async function claim(set: DexSet) {
@@ -61,7 +64,10 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
     }
   }
 
-  if (!dex) return null;
+  if (!dex) return <section className="panel" role="status">
+    <p>{message || "กำลังเปิดสมุดสะสม…"}</p>
+    {message && <button className="link-button" onClick={() => { setMessage(""); void load().catch(() => setMessage("โหลดสมุดสะสมไม่สำเร็จ")); }}>ลองใหม่</button>}
+  </section>;
   const percent = dex.total ? Math.round((dex.registered / dex.total) * 100) : 0;
   const typeSets = dex.sets.filter((set) => set.set !== ALL_SET);
   // Always keep claimable sets visible so a reward is never hidden behind the toggle.
@@ -71,61 +77,73 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
         ...typeSets.filter((set, index) => index < SETS_PREVIEW || (set.registered >= set.total && !set.claimed)),
         ...dex.sets.filter((set) => set.set === ALL_SET),
       ];
-  const shown = dex.entries.filter((entry) =>
-    filter === "all" ? true : filter === "have" ? entry.registered : !entry.registered);
+  const shown = dex.entries.filter((entry) => matchesPokemon(entry, query)
+    && (filter === "all" || (filter === "have" ? entry.registered : !entry.registered)));
+  const claimable = dex.sets.filter((set) => !set.claimed && set.registered === set.total).length;
+
+  function changeFilter(next: Filter) {
+    setFilter(next);
+    setLimit(CATALOG_PAGE_SIZE);
+    setSelected(null);
+  }
 
   return (
     <>
-      <section className="panel">
-        <div className="section-heading"><h2>📖 สมุดสะสม</h2><span>{dex.registered}/{dex.total} ตัว</span></div>
-        <div className="dex-progress" role="progressbar" aria-valuemin={0} aria-valuemax={dex.total} aria-valuenow={dex.registered}>
+      <section className="panel catalog-panel">
+        <div className="catalog-heading"><h2>สมุดสะสม</h2><span className="catalog-balance">{dex.registered}/{dex.total} ตัว</span></div>
+        <div className="dex-progress" role="progressbar" aria-label="โปเกมอนที่สะสมแล้ว" aria-valuemin={0} aria-valuemax={dex.total} aria-valuenow={dex.registered}>
           <span style={{ width: percent + "%" }} />
         </div>
         <p className="muted dex-percent">สะสมแล้ว {percent}%</p>
 
-        <h3 className="dex-subheading">โบนัสครบชุด</h3>
-        <div className="dex-sets">
-          {visibleSets.map((set) => {
-            const complete = set.registered >= set.total;
-            return (
-              <div className={"dex-set" + (complete ? " complete" : "") + (set.set === ALL_SET ? " all" : "")} key={set.set}>
-                <div>
-                  <strong>{set.set === ALL_SET ? "🏆 ครบทุกตัว" : typeLabel(set.set)}</strong>
-                  <small>{set.registered}/{set.total} · +{set.bonus}</small>
-                  <span className="dex-set-bar"><span style={{ width: Math.round((set.registered / set.total) * 100) + "%" }} /></span>
+        <details className="catalog-bonuses">
+          <summary>โบนัสครบชุด{claimable > 0 ? ` · พร้อมรับ ${claimable}` : ""}</summary>
+          <div className="dex-sets">
+            {visibleSets.map((set) => {
+              const complete = set.registered >= set.total;
+              return (
+                <div className={"dex-set" + (complete ? " complete" : "") + (set.set === ALL_SET ? " all" : "")} key={set.set}>
+                  <div>
+                    <strong>{set.set === ALL_SET ? "🏆 ครบทุกตัว" : typeLabel(set.set)}</strong>
+                    <small>{set.registered}/{set.total} · +{set.bonus}</small>
+                    <span className="dex-set-bar"><span style={{ width: Math.round((set.registered / set.total) * 100) + "%" }} /></span>
+                  </div>
+                  {set.claimed ? (
+                    <span className="quest-state done">✓ รับแล้ว</span>
+                  ) : complete ? (
+                    <button className="quest-button approve" disabled={busy} onClick={() => claim(set)}>รับ +{set.bonus}</button>
+                  ) : null}
                 </div>
-                {set.claimed ? (
-                  <span className="quest-state done">✓ รับแล้ว</span>
-                ) : complete ? (
-                  <button className="quest-button approve" disabled={busy} onClick={() => claim(set)}>รับ +{set.bonus}</button>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-        {typeSets.length > SETS_PREVIEW && (
-          <button className="link-button dex-more" onClick={() => setShowAllSets(!showAllSets)}>
-            {showAllSets ? "ย่อ" : "ดูทั้งหมด (" + typeSets.length + " ชุด)"}
-          </button>
-        )}
-        {message && <p className="feedback">{message}</p>}
-      </section>
+              );
+            })}
+          </div>
+          {typeSets.length > SETS_PREVIEW && (
+            <button className="link-button dex-more" onClick={() => setShowAllSets(!showAllSets)}>
+              {showAllSets ? "ย่อ" : "ดูทั้งหมด (" + typeSets.length + " ชุด)"}
+            </button>
+          )}
+          {message && <p className="feedback" role="alert">{message}</p>}
+        </details>
 
-      <section className="panel">
-        <div className="segmented dex-filter">
-          <button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>ทั้งหมด</button>
-          <button className={filter === "have" ? "active" : ""} onClick={() => setFilter("have")}>มีแล้ว</button>
-          <button className={filter === "missing" ? "active" : ""} onClick={() => setFilter("missing")}>ยังไม่มี</button>
+        <div className="catalog-tools">
+          <CatalogSearch value={query} onChange={(value) => { setQuery(value); setLimit(CATALOG_PAGE_SIZE); setSelected(null); }} />
         </div>
+        <div className="segmented dex-filter">
+          <button aria-pressed={filter === "all"} className={filter === "all" ? "active" : ""} onClick={() => changeFilter("all")}>ทั้งหมด</button>
+          <button aria-pressed={filter === "have"} className={filter === "have" ? "active" : ""} onClick={() => changeFilter("have")}>มีแล้ว</button>
+          <button aria-pressed={filter === "missing"} className={filter === "missing" ? "active" : ""} onClick={() => changeFilter("missing")}>ยังไม่มี</button>
+        </div>
+        <p className="catalog-count" role="status">แสดง {Math.min(limit, shown.length)} จาก {shown.length} ตัว</p>
         <div className="dex-grid">
-          {shown.map((entry) => (
+          {shown.slice(0, limit).map((entry) => (
             <button
               className={"dex-card" + (entry.registered ? "" : " missing") + (selected === entry.id ? " selected" : "")}
               key={entry.id}
+              aria-expanded={selected === entry.id}
               onClick={() => setSelected(selected === entry.id ? null : entry.id)}
             >
               <span className="dex-number">#{String(entry.external_id ?? "?").padStart(3, "0")}</span>
-              <img src={entry.image_url} alt={entry.registered ? entry.name : "ยังไม่มี " + entry.name} loading="lazy" />
+              <img src={entry.image_url} alt="" loading="lazy" />
               <strong>{entry.name}</strong>
               <TypeBadges primary={entry.type_primary} secondary={entry.type_secondary} iconOnly />
               <span className={"rarity rarity-" + entry.rarity.toLowerCase()}>{entry.rarity}</span>
@@ -137,7 +155,8 @@ export default function Pokedex({ onChanged, onCelebrate }: Props) {
             </button>
           ))}
         </div>
-        {shown.length === 0 && <p className="muted">{filter === "missing" ? "สะสมครบแล้ว! 🎉" : "ยังไม่มีตัวละคร"}</p>}
+        {shown.length === 0 && <p className="muted shop-empty">{query.trim() ? "ไม่พบโปเกมอนที่ตรงกับคำค้น" : filter === "missing" ? "สะสมครบแล้ว! 🎉" : "ยังไม่มีโปเกมอนในรายการนี้"}</p>}
+        {limit < shown.length && <button className="catalog-more" onClick={() => setLimit((value) => value + CATALOG_PAGE_SIZE)}>แสดงโปเกมอนเพิ่ม</button>}
       </section>
     </>
   );

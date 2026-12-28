@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
@@ -19,28 +21,31 @@ export default function ConfirmDialog({
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
-  if (!open) return null;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={onCancel}>
-      <section
-        className="confirm-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        {imageUrl && <img className="confirm-art" src={imageUrl} alt="" />}
-        <p className="eyebrow">{tone === "evolve" ? "Evolution" : "Character Shop"}</p>
-        <h2 id="confirm-title">{title}</h2>
-        <p className="muted">{description}</p>
-        <div className="dialog-actions">
-          <button className="dialog-cancel" onClick={onCancel}>ยกเลิก</button>
-          <button className={tone === "evolve" ? "dialog-confirm evolve" : "dialog-confirm"} onClick={onConfirm}>
-            {confirmLabel}
-          </button>
-        </div>
-      </section>
-    </div>
+    <dialog ref={dialogRef} className="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description"
+      onCancel={(event) => { event.preventDefault(); onCancel(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onCancel();
+      }}>
+      {imageUrl && <img className="confirm-art" src={imageUrl} alt="" />}
+      <h2 id="confirm-title">{title}</h2>
+      <p id="confirm-description" className="muted">{description}</p>
+      <div className="dialog-actions">
+        <button className="dialog-cancel" autoFocus onClick={onCancel}>ยกเลิก</button>
+        <button className={tone === "evolve" ? "dialog-confirm evolve" : "dialog-confirm"} onClick={onConfirm}>
+          {confirmLabel}
+        </button>
+      </div>
+    </dialog>
   );
 }
