@@ -640,6 +640,24 @@ describe("arena rooms", () => {
     expect((await post(path, kid, { version: view.room.version, action: "DYNAMAX" })).status).toBe(409);
   });
 
+  it("lets both players choose a Tera type in the same Arena battle", async () => {
+    const { parent, kid, code, view } = await roomWithTeam(false);
+    const path = `/api/arena/rooms/${code}/action`;
+    const first = view.state!.turn;
+    const [firstCookie, secondCookie] = first === "CHILD" ? [kid, parent] : [parent, kid];
+    expect((await post(path, firstCookie, { version: view.room.version, action: "SWITCH", target: 18 })).status).toBe(400);
+    const opened = await post(path, firstCookie, { version: view.room.version, action: "TERA", target: 0 });
+    expect(opened.status).toBe(200);
+    const next = await opened.json() as View;
+    const reply = await post(path, secondCookie, { version: next.room.version, action: "TERA", target: 18 });
+    expect(reply.status).toBe(200);
+    const after = await reply.json() as View;
+    const second = first === "CHILD" ? "PARENT" : "CHILD";
+    expect(after.state?.teams[first].fighters[0].tera?.type).toBe("Normal");
+    expect(after.state?.teams[second].fighters[0].tera?.type).toBe("Stellar");
+    expect((await post(path, firstCookie, { version: after.room.version, action: "MEGA", target: 0 })).status).toBe(409);
+  });
+
   it("enforces turns and rejects a stale version", async () => {
     const { parent, kid, code, view } = await roomWithTeam(false);
     const opener = view.state!.firstTurn;

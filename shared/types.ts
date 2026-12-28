@@ -18,6 +18,7 @@ export const TYPE_INFO: Record<string, { icon: string; th: string }> = {
   Dark: { icon: "🌙", th: "ความมืด" },
   Steel: { icon: "⚙️", th: "เหล็ก" },
   Fairy: { icon: "🧚", th: "แฟรี่" },
+  Stellar: { icon: "🌟", th: "สเตลลาร์" },
 };
 
 export const TYPE_ICON: Record<string, string> = Object.fromEntries(

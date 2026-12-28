@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { activeFighter, fighterAppearance, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
-import { typeMultiplier } from "../../../shared/battle";
+import { activeFighter, battleTypeMultiplier, megaUsed, other, SPECIALS, specialCost, STATUS_INFO, teraUsed, transformationUsed, ultOf, ULTIMATE_NAMES, ULT_MAX, type Action, type BattleState, type Side } from "../../../shared/arena";
 import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, MAX_HP_MULTIPLIER, MAX_TURNS, maxMoveFor } from "../../../shared/dynamax";
 import { megaFormsFor } from "../../../shared/mega";
 import { TYPE_ICON } from "../../../shared/types";
-import { TypeBadges } from "../TypeBadge";
+import { TypeBadges, typeLabel } from "../TypeBadge";
 import MegaArtwork from "../MegaArtwork";
+import TeraPicker from "./TeraPicker";
 import { isMuted, setMuted } from "./sound";
 
 export function BattleSoundToggle() {
@@ -36,7 +36,8 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   const team = state.teams[side];
   const fighter = activeFighter(state, side);
   const maxMove = fighter.maxForm ? maxMoveFor(fighter) : null;
-  const advantage = typeMultiplier(maxMove?.type ?? fighter.type_primary, fighterAppearance(activeFighter(state, other(side))));
+  const foe = activeFighter(state, other(side));
+  const advantage = battleTypeMultiplier(maxMove?.type ?? fighter.type_primary, foe);
   const special = SPECIALS[fighter.type_primary] ?? SPECIALS.Normal;
   const cost = specialCost(state);
   const energyShort = team.energy < cost;
@@ -44,8 +45,9 @@ export function BattleCommands({ state, side, disabled, onAction }: {
   const ultimateReady = ultimate >= ULT_MAX;
   const forms = megaFormsFor(fighter.external_id);
   const usedMega = megaUsed(team);
+  const usedTransformation = transformationUsed(team);
   const gmax = gigantamaxFormsFor(fighter.external_id);
-  const readyMax = canDynamax(fighter.external_id) && !usedMega && !team.maxUsed ? dynamaxAppearance(fighter) : null;
+  const readyMax = canDynamax(fighter.external_id) && !usedTransformation ? dynamaxAppearance(fighter) : null;
   const effect = special.target ? STATUS_INFO[special.target.kind].label : special.self ? STATUS_INFO[special.self.kind].label
     : special.pierce ? "ทะลุเกราะ" : special.drain ? "ดูด HP" : special.heal ? "ฟื้น HP" : null;
 
@@ -65,10 +67,16 @@ export function BattleCommands({ state, side, disabled, onAction }: {
       <button className={"battle-command command-ultimate" + (ultimateReady && !maxMove ? " charged" : "")} disabled={disabled || !ultimateReady || !!maxMove} onClick={() => onAction("ULTIMATE")}>
         <span className="command-icon" aria-hidden="true">💥</span><span><strong>{ultimateReady ? ULTIMATE_NAMES[fighter.type_primary] ?? ULTIMATE_NAMES.Normal : "ท่าไม้ตาย"}</strong><small>{ultimateReady ? "ไม้ตายพร้อม · ไม่ใช้พลัง" : `สะสมพลังไม้ตาย ${ultimate}%`}</small></span>
       </button>
-      {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : !team.maxUsed && forms.length > 0 ? (
+      {fighter.tera && (
+        <button className="battle-command command-tera tera-blast" disabled={disabled || energyShort} onClick={() => onAction("TERA_BLAST")}>
+          <span className="command-icon" aria-hidden="true">{TYPE_ICON[fighter.tera.type] ?? "💠"}</span>
+          <span><strong>Tera Blast</strong><small>{typeLabel(fighter.tera.type)} · ×{battleTypeMultiplier(fighter.tera.type, foe)} · {energyShort ? "ขาดพลัง " + (cost - team.energy) : "ใช้ " + cost + " พลัง"}</small></span>
+        </button>
+      )}
+      {usedMega ? <p className="mega-used">💎 ทีมใช้เมก้าวิวัฒนาการแล้ว</p> : !usedTransformation && forms.length > 0 ? (
         <fieldset className="mega-commands">
           <legend>💎 เมก้าวิวัฒนาการ</legend>
-          <p>ใช้ 1 เทิร์น · ฟรี{readyMax ? " · เลือกได้ระหว่างเมก้ากับร่างยักษ์" : ""}</p>
+          <p>ใช้ 1 เทิร์น · ฟรี</p>
           <div className="mega-options">
             {forms.map((form, index) => (
               <button className="battle-command command-mega" key={form.name} disabled={disabled} onClick={() => onAction("MEGA", index)}>
@@ -82,6 +90,9 @@ export function BattleCommands({ state, side, disabled, onAction }: {
             ))}
           </div>
         </fieldset>
+      ) : null}
+      {teraUsed(team) ? <p className="tera-used">💠 ทีมใช้เทราแล้ว</p> : !usedTransformation ? (
+        <TeraPicker key={fighter.id} fighterName={fighter.name} baseType={fighter.type_primary} disabled={disabled} onSelect={(index) => onAction("TERA", index)} />
       ) : null}
       {fighter.maxForm ? (
         <p className="max-used" role="status">☁️ เหลืออีก {fighter.maxForm.turns} ตาของคุณ · สลับตัวแล้วจะกลับร่างปกติ</p>
