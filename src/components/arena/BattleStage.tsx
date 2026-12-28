@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
-import { ENERGY_MAX, other, STATUS_INFO, THEMES, ultOf, ULT_MAX, type BattleState, type Side, type Team } from "../../../shared/arena";
+import { ENERGY_MAX, fighterAppearance, other, STATUS_INFO, THEMES, ultOf, ULT_MAX, type BattleState, type Side, type Team } from "../../../shared/arena";
+import MegaArtwork from "../MegaArtwork";
 import { TypeBadges } from "../TypeBadge";
 import { sfx } from "./sound";
 import type { Display, Float, Fx, Impact } from "./usePlayback";
@@ -14,13 +15,13 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
   const active = display ? display.active[side] : team.active;
   const fighter = team.fighters[active];
   const mega = display ? display.mega[side][active] : !!fighter.beforeMega;
-  const identity = !mega && fighter.beforeMega ? fighter.beforeMega : fighter;
+  const identity = fighterAppearance(fighter, mega);
   const hp = display ? display.hp[side][active] : fighter.hp;
   const percent = Math.round((hp / fighter.stats.hp) * 100);
   return (
     <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "")}>
       <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
-        <img src={fighter.image_url} alt="" />
+        <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
         {impact && <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true"><i /><i /><i /></div>}
         <div className="battle-floats" aria-hidden="true">
           {floats.map((float) => <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>)}
@@ -86,6 +87,10 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
   const danger = !state.winner && hp > 0 && hp / fighter.stats.hp <= 0.25;
   useEffect(() => { if (danger) sfx.heartbeat(); }, [danger, active]);
 
+  const cutinFighter = fx.cutin ? state.teams[fx.cutin.side].fighters[fx.cutin.index] : null;
+  const cutinAppearance = cutinFighter && fx.cutin
+    ? fighterAppearance(cutinFighter, display?.mega[fx.cutin.side][fx.cutin.index] ?? true)
+    : null;
   return (
     <div className={"arena-stage " + fx.screen + (danger ? " danger" : "") + " stage-" + (state.weather ?? "CLEAR").toLowerCase() + (state.theme ? " theme-" + state.theme.toLowerCase() : "") + (state.winner ? " battle-finished" : state.turn === me ? " turn-mine" : " turn-foe")}>
       <div className="arena-scene" aria-hidden="true">
@@ -123,7 +128,7 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
       {intro}
       {fx.cutin && (
         <div className={"arena-cutin cutin-" + fx.cutin.type + (fx.cutin.side === me ? " mine" : " foe")} aria-hidden="true">
-          <img src={state.teams[fx.cutin.side].fighters[fx.cutin.index]?.image_url} alt="" />
+          {cutinFighter && cutinAppearance && <MegaArtwork src={cutinAppearance.image_url} fallback={cutinFighter.image_url} />}
           <strong>💥 {fx.cutin.name}!!</strong>
         </div>
       )}

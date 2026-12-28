@@ -324,6 +324,14 @@ export function startNextStage(previous: BattleState, parent: Team, weather: Wea
 export const other = (side: Side): Side => (side === "CHILD" ? "PARENT" : "CHILD");
 export const activeFighter = (state: BattleState, side: Side) => state.teams[side].fighters[state.teams[side].active];
 export const megaUsed = (team: Team) => team.fighters.some((fighter) => fighter.beforeMega !== undefined);
+
+// Keep the base image in saved battles. Playback chooses which appearance to show.
+export function fighterAppearance(fighter: Fighter, showMega = true) {
+  if (!fighter.beforeMega) return fighter;
+  if (!showMega) return { ...fighter.beforeMega, image_url: fighter.image_url };
+  const form = megaFormsFor(fighter.external_id).find((option) => option.name === fighter.name);
+  return { ...fighter, image_url: form?.image_url ?? fighter.image_url };
+}
 const has = (fighter: Fighter, kind: StatusKind) => fighter.statuses.some((status) => status.kind === kind);
 const aliveCount = (team: Team) => team.fighters.filter((fighter) => fighter.hp > 0).length;
 // Only a team that has lost members gets the comeback boost; solo teams get extra HP instead.

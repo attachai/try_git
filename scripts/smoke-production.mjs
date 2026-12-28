@@ -93,8 +93,10 @@ console.log("Production D1 verified: 1,025 obtainable Pokémon and eight Eevee e
 
 const megaCatalog = JSON.parse(await readFile(new URL("../shared/mega-catalog.json", import.meta.url), "utf8"));
 const megaIds = Object.keys(megaCatalog).map(Number);
-const megaForms = Object.values(megaCatalog).reduce((total, forms) => total + forms.length, 0);
-if (megaIds.length !== 87 || megaForms !== 96 || megaIds.some((id) => !Number.isInteger(id) || id < 1 || id > 1025)) {
+const megaForms = Object.values(megaCatalog).flat();
+const megaArtworkIds = new Set(megaForms.map((form) => form.artworkId));
+if (megaIds.length !== 87 || megaForms.length !== 96 || megaIds.some((id) => !Number.isInteger(id) || id < 1 || id > 1025)
+    || megaArtworkIds.size !== 96 || [...megaArtworkIds].some((id) => !Number.isInteger(id) || id <= 1025)) {
   throw new Error("Unexpected release Mega Evolution catalog.");
 }
 // Verify every Mega-capable species and the Arena column without reading any room records.
@@ -110,5 +112,6 @@ const [battleResponse] = JSON.parse(execFileSync("wrangler", [
 if (battleResponse?.results?.[0]?.arena_schema_probe !== 0 || battleResponse?.results?.[0]?.mega_species !== megaIds.length) {
   throw new Error("Production battle schema or Mega Evolution catalog verification failed.");
 }
-console.log(`Production D1 verified: Arena block column and ${megaIds.length} Mega-capable Pokémon for ${megaForms} forms.`);
+console.log(`Production D1 verified: Arena block column and ${megaIds.length} Mega-capable Pokémon for ${megaForms.length} forms.`);
+console.log(`Release Mega catalog verified: ${megaArtworkIds.size} distinct artwork references.`);
 console.log("Production smoke test passed:", baseUrl);

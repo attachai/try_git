@@ -4,8 +4,9 @@ import BattleStage from "./BattleStage";
 import { BattleCommands, BattleLog, BattleSoundToggle, BattleStatus } from "./BattleControls";
 import { sfx } from "./sound";
 import { api } from "../../lib/api";
+import MegaArtwork from "../MegaArtwork";
 import {
-  activeFighter, COMBOS, EMOTES, ITEMS, other, THEMES, ULT_MAX, ultOf,
+  activeFighter, COMBOS, EMOTES, fighterAppearance, ITEMS, other, THEMES, ULT_MAX, ultOf,
   WEATHER, weatherMultiplier,
   type Action, type Side,
 } from "../../../shared/arena";
@@ -286,7 +287,7 @@ export default function BattleView({ view, onView }: Props) {
                 const edge = typeMultiplier(fighter.type_primary, foeFighter);
                 return (
                   <button key={index} disabled={busy} onClick={() => act("SWITCH", index)}>
-                    <img src={fighter.image_url} alt="" />
+                    <MegaArtwork src={fighterAppearance(fighter).image_url} fallback={fighter.image_url} />
                     <span>
                       <strong>{fighter.name}</strong>
                       <small>❤️ {fighter.hp}/{fighter.stats.hp}</small>

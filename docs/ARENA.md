@@ -93,9 +93,9 @@ During playback, the cards show the HP and active monster of that moment, the ba
 
 รองรับ **96 ร่างจาก 87 โปเกมอน** จากเกมหลักและ Pokémon Legends: Z-A พร้อม Mega Dimension รวม Tatsugiri ทั้งสามร่างและ Magearna ทั้งสองสี Meowstic ทั้งสองเพศใช้ข้อมูลร่างเมก้าชุดเดียวกัน ส่วน Primal Groudon และ Primal Kyogre เป็น Primal Reversion และอยู่นอกชุดเมก้า [Pokémon Legends: Z-A](https://legends.pokemon.com/en-us/mega-pokemon) · [Mega Dimension](https://legends.pokemon.com/en-gb/news/mega-dimension-launch)
 
-เปิดตัวกรอง **💎 เมก้า** ในสมุดสะสมเพื่อดูโปเกมอนที่รองรับและแตะการ์ดเพื่อดูชื่อร่าง เกมนี้ใช้โปเกมอนตามเลข Pokédex เดิมเป็นเงื่อนไข จึงใช้ Floette และ Zygarde ในคอลเลกชันได้โดยตรง ฉากต่อสู้แสดงชื่อ ธาตุ และออราบนภาพเดิม โบนัสโจมตีและป้องกันใช้กติกาของเกมนี้
+เปิดตัวกรอง **💎 เมก้า** ในสมุดสะสมแล้วแตะการ์ดเพื่อดูภาพและธาตุของแต่ละร่าง ทั้ง Arena และผจญภัยแสดงภาพตัวอย่างก่อนเลือก และเปลี่ยนภาพพร้อมชื่อเมื่อถึงจังหวะแปลงร่าง หากภาพจากภายนอกโหลดไม่ได้จะเห็นภาพร่างปกติชั่วคราว เกมใช้เลข Pokédex เดิมเป็นเงื่อนไขสำหรับ Floette และ Zygarde ส่วนโบนัสโจมตีและป้องกันใช้กติกาของเกมนี้
 
-รายชื่อและธาตุใน `shared/mega-catalog.json` อ้างอิงข้อมูล `is_mega` ของ PokéAPI ที่รุ่น `acf7a9d3` โดยรวม Meowstic ที่เหมือนกันเป็นตัวเลือกเดียว เมื่อเพิ่มข้อมูลให้ตรวจชุด `test/mega.test.ts` และตรวจว่าเลข Pokédex ทุกตัวมีอยู่จริงด้วย production smoke
+รายชื่อ ธาตุ และรหัสภาพใน `shared/mega-catalog.json` อ้างอิงข้อมูล `is_mega` ของ PokéAPI ที่รุ่น `acf7a9d3` โดยรวม Meowstic ที่เหมือนกันเป็นตัวเลือกเดียว ภาพอ้างถึง [PokéAPI Sprites](https://github.com/PokeAPI/sprites/tree/d7b009d97244ac1454f6ef44ed808ad5b9f8edab/sprites/pokemon/other/official-artwork) เมื่อเพิ่มข้อมูลให้ตรวจชุด `test/mega.test.ts` และตรวจเลข Pokédex กับรหัสภาพด้วย production smoke
 
 คำสั่งใช้ endpoint action เดิมโดยส่ง `{ version, action: "MEGA", target }` โดย `target` เป็นลำดับร่างเริ่มจาก 0 หากมีร่างเดียว API จะรับคำสั่งที่ละ `target` ด้วย เซิร์ฟเวอร์ตรวจตา ร่างที่เลือก และสิทธิ์ของทีมจากสถานะการต่อสู้
 

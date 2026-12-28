@@ -4,6 +4,7 @@ import { typeMultiplier } from "../../../shared/battle";
 import { megaFormsFor } from "../../../shared/mega";
 import { TYPE_ICON } from "../../../shared/types";
 import { TypeBadges } from "../TypeBadge";
+import MegaArtwork from "../MegaArtwork";
 import { isMuted, setMuted } from "./sound";
 
 export function BattleSoundToggle() {
@@ -66,6 +67,7 @@ export function BattleCommands({ state, side, disabled, onAction }: {
           <div className="mega-options">
             {forms.map((form, index) => (
               <button className="battle-command command-mega" key={form.name} disabled={disabled} onClick={() => onAction("MEGA", index)}>
+                <MegaArtwork src={form.image_url} fallback={fighter.image_url} />
                 <span>
                   <strong>{form.name}</strong>
                   <TypeBadges primary={form.type_primary} secondary={form.type_secondary} />
