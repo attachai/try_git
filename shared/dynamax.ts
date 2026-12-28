@@ -8,6 +8,10 @@ export type MaxKind = "DYNAMAX" | "GIGANTAMAX";
 export type MaxForm = { kind: MaxKind; target: number; turns: number; baseHp: number };
 
 const artworkBase = "https://raw.githubusercontent.com/PokeAPI/sprites/d7b009d97244ac1454f6ef44ed808ad5b9f8edab/sprites/pokemon/other/official-artwork/";
+// Masters EX uses the Hisuian form. The collection holds one entry per species.
+const hisuianElectrode = {
+  name: "Dynamax Hisuian Electrode", type_primary: "Electric", type_secondary: "Grass", image_url: artworkBase + "10232.png",
+};
 const eligible = new Set(dynamaxSpecies.map(String));
 const gigantamax = new Map(Object.entries(catalog).map(([dex, entries]) => [
   dex, entries.map(({ artworkId, ...entry }) => ({ ...entry, image_url: artworkBase + artworkId + ".png" })),
@@ -33,8 +37,15 @@ export function gmaxForm(externalId: string | null | undefined, max: MaxForm | n
   return max?.kind === "GIGANTAMAX" ? gigantamaxFormsFor(externalId)[max.target] : undefined;
 }
 
+export function dynamaxAppearance(fighter: {
+  external_id?: string | null; name: string; type_primary: string; type_secondary: string | null; image_url: string;
+}) {
+  return fighter.external_id === "101" ? hisuianElectrode : { ...fighter, name: "Dynamax " + fighter.name };
+}
+
 export function maxMoveFor(fighter: { external_id?: string | null; type_primary: string; maxForm?: MaxForm }) {
   const form = gmaxForm(fighter.external_id, fighter.maxForm);
+  if (!form && fighter.external_id === "101") return { name: maxNames.Grass, type: "Grass" };
   return form ? { name: form.move, type: form.moveType }
     : { name: maxNames[fighter.type_primary] ?? maxNames.Normal, type: fighter.type_primary };
 }

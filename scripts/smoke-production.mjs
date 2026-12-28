@@ -103,7 +103,7 @@ const maxSpecies = JSON.parse(await readFile(new URL("../shared/dynamax-species.
 const gmaxCatalog = JSON.parse(await readFile(new URL("../shared/gigantamax-catalog.json", import.meta.url), "utf8"));
 const gmaxForms = Object.values(gmaxCatalog).flat();
 const gmaxImages = new Set(gmaxForms.map((form) => form.artworkId));
-if (maxSpecies.length !== 661 || new Set(maxSpecies).size !== 661
+if (maxSpecies.length !== 665 || new Set(maxSpecies).size !== 665
     || maxSpecies.some((id) => !Number.isInteger(id) || id < 1 || id > 898 || [888, 889, 890].includes(id))
     || Object.keys(gmaxCatalog).length !== 32 || gmaxForms.length !== 34
     || Object.keys(gmaxCatalog).some((id) => !maxSpecies.includes(Number(id)))
