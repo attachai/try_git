@@ -5,7 +5,7 @@ import QuestBoard from "./components/QuestBoard";
 import GachaBox from "./components/GachaBox";
 import Pokedex from "./components/Pokedex";
 import { TypeBadges } from "./components/TypeBadge";
-import { TYPE_INFO } from "../shared/types";
+import { TYPE_INFO, type EvolutionOption, type EvolutionStep } from "../shared/types";
 import StatBlock, { LevelBar } from "./components/StatBlock";
 import ArenaParent from "./components/arena/ArenaParent";
 import Adventure from "./components/Adventure";
@@ -28,19 +28,19 @@ type HistoryItem = {
 type ShopCharacter = {
   id: string; name: string; slug: string; type_primary: string; type_secondary?: string | null;
   image_url: string; price: number; rarity: string; owned: number;
-  evolutions?: { id: string; name: string; image_url: string; rarity: string; type_primary: string; type_secondary: string | null; cost: number }[];
+  evolutions: EvolutionStep[];
 };
 type CollectionItem = {
   child_character_id: string; character_id: string; name: string; slug: string;
   type_primary: string; type_secondary?: string | null; image_url: string; rarity: string;
-  evolution_cost?: number | null; evolution_name?: string | null; evolution_image_url?: string | null;
+  evolution_options: EvolutionOption[];
   level: number; xp: number;
 };
 type ChildTab = "home" | "shop" | "collection" | "pokedex" | "history" | "arena" | "adventure";
 type ParentTab = "home" | "quests" | "arena" | "history" | "family";
 type PendingAction =
   | { kind: "purchase"; character: ShopCharacter }
-  | { kind: "evolve"; item: CollectionItem }
+  | { kind: "evolve"; item: CollectionItem; target: EvolutionOption }
   | null;
 
 const EARN_REASONS = [
@@ -100,26 +100,76 @@ const customRangeValid = (filter: HistoryFilter) => Boolean(filter.from && filte
 const hasType = (character: { type_primary: string; type_secondary?: string | null }, type: string) =>
   character.type_primary === type || character.type_secondary === type;
 
-// The forms a shop character evolves into, with the points each step costs.
-function EvolutionLine({ character }: { character: ShopCharacter }) {
-  const forms = character.evolutions ?? [];
-  if (forms.length === 0) return <p className="evo-line none">✨ ร่างเดียว ไม่มีวิวัฒนาการ</p>;
+function EvolutionForm({ form }: { form: EvolutionOption }) {
   return (
-    <div className="evo-line" aria-label={"วิวัฒนาการเป็น " + forms.map((form) => form.name).join(" แล้วเป็น ")}>
-      <small>🔄 วิวัฒนาการได้ {forms.length} ขั้น</small>
-      <ol>
-        {forms.map((form) => (
+    <span className={"evo-form rarity-ring-" + form.rarity.toLowerCase()}>
+      <img src={form.image_url} alt="" loading="lazy" />
+      <strong>{form.name}</strong>
+      <TypeBadges primary={form.type_primary} secondary={form.type_secondary} iconOnly />
+    </span>
+  );
+}
+
+function EvolutionLine({ character }: { character: ShopCharacter }) {
+  if (!character.evolutions.length) return <p className="evo-line none">✨ ร่างเดียว ไม่มีวิวัฒนาการ</p>;
+  const bySource = new Map<string, EvolutionStep[]>();
+  for (const form of character.evolutions) {
+    const options = bySource.get(form.from_character_id) ?? [];
+    options.push(form);
+    bySource.set(form.from_character_id, options);
+  }
+
+  function renderOptions(sourceId: string) {
+    const options = bySource.get(sourceId);
+    if (!options) return null;
+    return <ul>
+      {options.map((form) => (
+        <li key={form.id}>
+          <span className="evo-arrow"><span aria-hidden="true">↳</span> <em>ใช้ ⭐{form.cost}</em></span>
+          <EvolutionForm form={form} />
+          {form.via_form && <small className="evo-via">ผ่านร่าง {form.via_form}</small>}
+          {renderOptions(form.id)}
+        </li>
+      ))}
+    </ul>;
+  }
+
+  return (
+    <div className="evo-line">
+      <small>🔄 สายวิวัฒนาการ</small>
+      {renderOptions(character.id)}
+    </div>
+  );
+}
+
+function CollectionEvolution({ options, owned, busy, onSelect }: {
+  options: EvolutionOption[];
+  owned: Set<string>;
+  busy: boolean;
+  onSelect: (form: EvolutionOption) => void;
+}) {
+  const [first] = options;
+  if (!first) return <div className="max-stage">MAX STAGE</div>;
+  if (options.length === 1) {
+    return <button className="evolve-button" disabled={busy || owned.has(first.id)} onClick={() => onSelect(first)}>
+      {owned.has(first.id) ? "มี " + first.name + " แล้ว" : "✨ วิวัฒนาการ · ⭐ " + first.cost}
+    </button>;
+  }
+  return (
+    <details className="evo-picker">
+      <summary className="evolve-button">เลือกวิวัฒนาการ ({options.length} ร่าง)</summary>
+      <ul>
+        {options.map((form) => (
           <li key={form.id}>
-            <span className="evo-arrow">⬇ <em>ใช้ ⭐{form.cost}</em></span>
-            <span className={"evo-form rarity-ring-" + form.rarity.toLowerCase()}>
-              <img src={form.image_url} alt="" loading="lazy" />
-              <strong>{form.name}</strong>
-              <TypeBadges primary={form.type_primary} secondary={form.type_secondary} iconOnly />
-            </span>
+            <button className="evo-option" type="button" disabled={busy || owned.has(form.id)} onClick={() => onSelect(form)}>
+              <EvolutionForm form={form} />
+              <small>{owned.has(form.id) ? "มีแล้ว" : "⭐ " + form.cost}</small>
+              {form.via_form && <small className="evo-via">ผ่านร่าง {form.via_form}</small>}
+            </button>
           </li>
         ))}
-      </ol>
-    </div>
+      </ul>
+    </details>
   );
 }
 
@@ -140,6 +190,7 @@ export default function App() {
   const [shopType, setShopType] = useState("");
   const [shopRarity, setShopRarity] = useState("");
   const [collection, setCollection] = useState<CollectionItem[]>([]);
+  const ownedCharacterIds = useMemo(() => new Set(collection.map((item) => item.character_id)), [collection]);
   const [mode, setMode] = useState<"EARN" | "DEDUCT">("EARN");
   const [amount, setAmount] = useState(50);
   const [customAmount, setCustomAmount] = useState("");
@@ -506,13 +557,12 @@ export default function App() {
         setCelebration({ title: "ปลดล็อกแล้ว! 🎉", detail: action.character.name + " เข้า Collection แล้ว" });
         setChildTab("collection");
       } else {
-        const evolutionName = action.item.evolution_name ?? "ร่างใหม่";
         await api("/api/collection/evolve", {
           method: "POST",
-          body: JSON.stringify({ childCharacterId: action.item.child_character_id }),
+          body: JSON.stringify({ childCharacterId: action.item.child_character_id, targetCharacterId: action.target.id }),
         });
         await refreshChildGame();
-        setCelebration({ title: "Evolution สำเร็จ ✨", detail: action.item.name + " → " + evolutionName });
+        setCelebration({ title: "Evolution สำเร็จ ✨", detail: action.item.name + " → " + action.target.name });
         setChildTab("collection");
       }
     } catch (error) {
@@ -886,11 +936,12 @@ export default function App() {
                         <div className="type-row"><TypeBadges primary={item.type_primary} secondary={item.type_secondary} /></div>
                         <LevelBar level={item.level} xp={item.xp} />
                         <StatBlock monster={item} />
-                        {item.evolution_name && item.evolution_cost ? (
-                          <button className="evolve-button" onClick={() => setPendingAction({ kind: "evolve", item })}>
-                            ✨ วิวัฒนาการ · ⭐ {item.evolution_cost}
-                          </button>
-                        ) : <div className="max-stage">MAX STAGE</div>}
+                        <CollectionEvolution
+                          options={item.evolution_options}
+                          owned={ownedCharacterIds}
+                          busy={busy}
+                          onSelect={(target) => setPendingAction({ kind: "evolve", item, target })}
+                        />
                       </article>
                     ))}
                   </div>
@@ -1040,11 +1091,12 @@ export default function App() {
         description={pendingAction?.kind === "purchase"
           ? "ใช้ ⭐ " + pendingAction.character.price + " คะแนน แล้วตัวละครจะเข้า Collection ทันที"
           : pendingAction?.kind === "evolve"
-            ? pendingAction.item.name + " → " + pendingAction.item.evolution_name + " ใช้ ⭐ " + pendingAction.item.evolution_cost + " คะแนน"
+            ? pendingAction.item.name + " → " + pendingAction.target.name + " ใช้ ⭐ " + pendingAction.target.cost + " คะแนน"
+              + (pendingAction.target.via_form ? " ผ่านร่าง " + pendingAction.target.via_form : "")
             : ""}
         confirmLabel={pendingAction?.kind === "evolve" ? "✨ วิวัฒนาการ" : "🎉 ปลดล็อก"}
         tone={pendingAction?.kind === "evolve" ? "evolve" : "buy"}
-        imageUrl={pendingAction?.kind === "purchase" ? pendingAction.character.image_url : pendingAction?.kind === "evolve" ? pendingAction.item.evolution_image_url : null}
+        imageUrl={pendingAction?.kind === "purchase" ? pendingAction.character.image_url : pendingAction?.kind === "evolve" ? pendingAction.target.image_url : null}
         onCancel={() => setPendingAction(null)}
         onConfirm={confirmPendingAction}
       />

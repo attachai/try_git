@@ -9,24 +9,39 @@ import { battleStars, missingTypes, STAGES, type AdventureMonster, type Adventur
 
 type Row = Omit<AdventureRun, 'state'> & { child_id: string; state: string };
 type Monster = Omit<AdventureMonster, 'pickId' | 'loan'>;
+type CatalogMonster = Omit<Monster, 'level'>;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 const startSchema = z.object({ stageId: z.number().int().min(1).max(120), team: z.array(z.string().min(1).max(160)).min(1).max(3) });
 const actionSchema = z.object({ version: z.number().int().min(0), action: z.enum(['ATTACK', 'SPECIAL', 'GUARD', 'ULTIMATE', 'SWITCH']), target: z.number().int().min(0).max(2).optional() });
 const decode = (row: Row): AdventureRun => ({ id: row.id, stage_id: row.stage_id, state: JSON.parse(row.state), version: row.version, status: row.status, stars: row.stars, xp: row.xp });
 async function roster(env: Env, childId: string, stageId: number) {
   const stage = STAGES[stageId - 1];
-  const owned = await env.DB.prepare(`SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, cc.level, cc.id AS pickId
-    FROM child_characters cc JOIN characters c ON c.id = cc.character_id WHERE cc.child_id = ? AND cc.status = 'OWNED' AND c.is_active = 1`).bind(childId).all<Monster & { pickId: string }>();
-  const all = await env.DB.prepare('SELECT id, name, image_url, rarity, type_primary, type_secondary FROM characters WHERE is_active = 1 ORDER BY price DESC, id').all<Omit<Monster, 'level'>>();
-  const progress = await env.DB.prepare('SELECT cleared FROM adventure_progress WHERE child_id = ?').bind(childId).first<{ cleared: number }>();
+  const [owned, progress] = await Promise.all([
+    env.DB.prepare(`SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, cc.level, cc.id AS pickId
+      FROM child_characters cc JOIN characters c ON c.id = cc.character_id WHERE cc.child_id = ? AND cc.status = 'OWNED' AND c.is_active = 1`).bind(childId).all<Monster & { pickId: string }>(),
+    env.DB.prepare('SELECT cleared FROM adventure_progress WHERE child_id = ?').bind(childId).first<{ cleared: number }>(),
+  ]);
   const level = Math.min(10, 1 + Math.floor((progress?.cleared ?? 0) / 15));
-  // Loaners cover every entrance requirement, without granting permanent ownership.
+  // For each type, prefer the matching primary type and rarity, then fall back to any match.
   const loanRarities = (progress?.cleared ?? 0) >= 75 ? ['EPIC'] : (progress?.cleared ?? 0) >= 30 ? ['RARE', 'EPIC'] : ['COMMON', 'RARE'];
-  const loans = [...new Set([...stage.requiredTypes, 'Electric', 'Water', 'Grass', 'Fire'])].map(type =>
-    all.results.find(mon => mon.type_primary === type && loanRarities.includes(mon.rarity)) ?? all.results.find(mon => mon.type_primary === type || mon.type_secondary === type),
-  ).filter((mon): mon is Omit<Monster, 'level'> => Boolean(mon));
-  const unique = [...new Map(loans.map(mon => [mon.id, mon])).values()];
-  return { characters: [...owned.results.map(mon => ({ ...mon, pickId: 'owned:' + mon.pickId, loan: false })), ...unique.map(mon => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true }))] as AdventureMonster[], all: all.results };
+  const loanTypes = [...new Set([...stage.requiredTypes, 'Electric', 'Water', 'Grass', 'Fire'])];
+  const loans = await env.DB.prepare(`SELECT c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
+    FROM json_each(?) AS needed
+    JOIN characters c ON c.id = COALESCE(
+      (SELECT candidate.id FROM characters candidate
+       WHERE candidate.is_active = 1 AND candidate.type_primary = needed.value
+         AND candidate.rarity IN (SELECT value FROM json_each(?))
+       ORDER BY candidate.price DESC, candidate.id LIMIT 1),
+      (SELECT candidate.id FROM characters candidate
+       WHERE candidate.is_active = 1 AND (candidate.type_primary = needed.value OR candidate.type_secondary = needed.value)
+       ORDER BY candidate.price DESC, candidate.id LIMIT 1)
+    )
+    ORDER BY needed.key`).bind(JSON.stringify(loanTypes), JSON.stringify(loanRarities)).all<CatalogMonster>();
+  const unique = [...new Map(loans.results.map(mon => [mon.id, mon])).values()];
+  return [
+    ...owned.results.map(mon => ({ ...mon, pickId: 'owned:' + mon.pickId, loan: false })),
+    ...unique.map(mon => ({ ...mon, level, pickId: 'loan:' + mon.id, loan: true })),
+  ];
 }
 async function view(env: Env, childId: string) {
   const day = thaiDay();
@@ -49,7 +64,7 @@ export async function adventureRoutes(request: Request, env: Env, pathname: stri
   if (pathname === '/api/adventure/roster' && request.method === 'GET') {
     const stageId = Number(new URL(request.url).searchParams.get('stageId'));
     if (!Number.isInteger(stageId) || !STAGES[stageId - 1]) return error(400, 'INVALID_STAGE', 'ไม่พบด่าน');
-    const { characters } = await roster(env, child.id, stageId);
+    const characters = await roster(env, child.id, stageId);
     return json({ characters });
   }
   if (pathname === '/api/adventure/start' && request.method === 'POST') {
@@ -60,13 +75,16 @@ export async function adventureRoutes(request: Request, env: Env, pathname: stri
     const profile = await view(env, child.id);
     if (profile.active) return error(409, 'ACTIVE_BATTLE', 'มีการต่อสู้ค้างอยู่ กลับไปเล่นต่อก่อนนะ');
     if (stageId > profile.cleared + 1) return error(409, 'LOCKED', 'ผ่านด่านก่อนหน้าก่อนนะ');
-    const { characters, all } = await roster(env, child.id, stageId);
+    const characters = await roster(env, child.id, stageId);
     const team = ids.map(id => characters.find(mon => mon.pickId === id));
     if (team.some(mon => !mon)) return error(400, 'INVALID_TEAM', 'เลือกได้เฉพาะโปเกมอนของเราและเพื่อนให้ยืมในด่านนี้');
     const selected = team as AdventureMonster[];
     if (missingTypes(stage.requiredTypes, selected).length) return error(400, 'MISSING_TYPE', 'ทีมยังไม่มีธาตุที่สนามกำหนด');
     if (new Set(selected.map(mon => mon.id)).size !== selected.length) return error(400, 'DUPLICATE_SPECIES', 'เลือกโปเกมอนต่างตัวกันนะ');
-    const pool = all.filter(mon => (mon.type_primary === stage.enemyType || mon.type_secondary === stage.enemyType) && typeMultiplier(stage.requiredTypes[0], mon) > 1);
+    const candidates = await env.DB.prepare(`SELECT id, name, image_url, rarity, type_primary, type_secondary FROM characters
+      WHERE is_active = 1 AND (type_primary = ? OR type_secondary = ?) ORDER BY price DESC, id`)
+      .bind(stage.enemyType, stage.enemyType).all<CatalogMonster>();
+    const pool = candidates.results.filter(mon => typeMultiplier(stage.requiredTypes[0], mon) > 1);
     if (!pool.length) return error(409, 'NO_OPPONENTS', 'สนามกำลังเตรียมคู่แข่ง ลองอีกครั้งภายหลัง');
     const shuffled = [...pool].sort(() => rng() - 0.5);
     const enemies = Array.from({ length: stage.enemyCount }, (_, i) => ({ ...shuffled[i % shuffled.length], rarity: stage.region < 2 ? 'COMMON' : stage.region < 5 ? 'RARE' : 'EPIC', level: stage.enemyLevel }));

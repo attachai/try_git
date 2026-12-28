@@ -1,6 +1,7 @@
 import type { Env } from "../types";
 import { error, json } from "../lib/http";
 import { getSessionUser } from "../lib/session";
+import type { EvolutionStep } from "../../shared/types";
 
 type ShopCharacter = {
   id: string;
@@ -13,34 +14,34 @@ type ShopCharacter = {
   rarity: string;
 };
 
-type EvolutionStep = {
-  from_character_id: string;
-  id: string;
-  name: string;
-  image_url: string;
-  rarity: string;
-  type_primary: string;
-  type_secondary: string | null;
-  cost: number;
-};
-// Lines are at most a few steps long; the cap only guards against a bad cycle in data.
-const MAX_CHAIN = 5;
-
-// Every form a character can evolve into, in order, with the points each step costs.
 async function evolutionChains(env: Env) {
   const result = await env.DB.prepare(
-    `SELECT ep.from_character_id, c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, ep.point_cost AS cost
+    `SELECT ep.from_character_id, c.id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary,
+            ep.point_cost AS cost, ep.via_form
      FROM evolution_paths ep JOIN characters c ON c.id = ep.to_character_id
-     WHERE c.is_active = 1`,
+     WHERE c.is_active = 1
+     ORDER BY CAST(c.external_id AS INTEGER), c.id`,
   ).all<EvolutionStep>();
-  const next = new Map(result.results.map((step) => [step.from_character_id, step]));
+  const next = new Map<string, EvolutionStep[]>();
+  for (const step of result.results) {
+    const options = next.get(step.from_character_id) ?? [];
+    options.push(step);
+    next.set(step.from_character_id, options);
+  }
   return (id: string) => {
-    const chain: Omit<EvolutionStep, "from_character_id">[] = [];
-    for (let step = next.get(id); step && chain.length < MAX_CHAIN; step = next.get(step.id)) {
-      const { from_character_id: _from, ...form } = step;
-      chain.push(form);
+    const steps: EvolutionStep[] = [];
+    const visited = new Set<string>();
+    function visit(fromId: string, ancestors: Set<string>) {
+      if (visited.has(fromId)) return;
+      visited.add(fromId);
+      for (const step of next.get(fromId) ?? []) {
+        if (ancestors.has(step.id)) continue;
+        steps.push(step);
+        visit(step.id, new Set([...ancestors, step.id]));
+      }
     }
-    return chain;
+    visit(id, new Set([id]));
+    return steps;
   };
 }
 

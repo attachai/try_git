@@ -20,6 +20,7 @@ type Entry = {
   type_secondary: string | null;
   price: number;
   evolves_from: string | null;
+  evolves_via_form: string | null;
   registered: number;
 };
 
@@ -27,10 +28,16 @@ type Entry = {
 async function entries(env: Env, childId: string) {
   const result = await env.DB.prepare(
     `SELECT c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary, c.price,
-            (SELECT src.name FROM evolution_paths ep JOIN characters src ON src.id = ep.from_character_id
-             WHERE ep.to_character_id = c.id LIMIT 1) AS evolves_from,
+            src.name AS evolves_from, ep.via_form AS evolves_via_form,
             EXISTS (SELECT 1 FROM child_characters cc WHERE cc.child_id = ? AND cc.character_id = c.id) AS registered
      FROM characters c
+     LEFT JOIN evolution_paths ep ON ep.id = (
+       SELECT incoming.id FROM evolution_paths incoming
+       JOIN characters source ON source.id = incoming.from_character_id
+       WHERE incoming.to_character_id = c.id AND source.is_active = 1
+       ORDER BY incoming.id LIMIT 1
+     )
+     LEFT JOIN characters src ON src.id = ep.from_character_id
      WHERE c.is_active = 1
      ORDER BY CAST(c.external_id AS INTEGER) ASC, c.name ASC`,
   ).bind(childId).all<Entry>();

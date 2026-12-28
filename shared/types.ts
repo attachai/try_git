@@ -23,3 +23,16 @@ export const TYPE_INFO: Record<string, { icon: string; th: string }> = {
 export const TYPE_ICON: Record<string, string> = Object.fromEntries(
   Object.entries(TYPE_INFO).map(([type, info]) => [type, info.icon]),
 );
+
+export type EvolutionOption = {
+  id: string;
+  name: string;
+  image_url: string;
+  rarity: string;
+  type_primary: string;
+  type_secondary: string | null;
+  cost: number;
+  via_form: string | null;
+};
+
+export type EvolutionStep = EvolutionOption & { from_character_id: string };

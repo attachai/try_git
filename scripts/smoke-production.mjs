@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 const baseUrl = process.env.CLOUDFLARE_PRODUCTION_URL?.replace(/\/$/, "");
 if (!baseUrl) {
   throw new Error("CLOUDFLARE_PRODUCTION_URL is required for smoke testing.");
@@ -21,4 +23,36 @@ if (home.status >= 400) {
   throw new Error("Application root failed with HTTP " + home.status);
 }
 
+const catalogQuery = `
+WITH RECURSIVE reachable(id) AS (
+  SELECT id FROM characters WHERE is_active = 1 AND price > 0
+  UNION
+  SELECT path.to_character_id
+  FROM evolution_paths path
+  JOIN reachable ON reachable.id = path.from_character_id
+  JOIN characters target ON target.id = path.to_character_id AND target.is_active = 1
+)
+SELECT COUNT(*) AS species,
+       COUNT(DISTINCT CAST(c.external_id AS INTEGER)) AS dex_numbers,
+       SUM(EXISTS (SELECT 1 FROM reachable WHERE reachable.id = c.id)) AS obtainable,
+       (SELECT COUNT(*)
+        FROM evolution_paths path
+        JOIN characters source ON source.id = path.from_character_id AND source.is_active = 1
+        JOIN characters target ON target.id = path.to_character_id AND target.is_active = 1
+        WHERE source.id = 'char_eevee'
+          AND target.id IN ('char_vaporeon', 'char_jolteon', 'char_flareon', 'char_espeon',
+                            'char_umbreon', 'char_leafeon', 'char_glaceon', 'char_sylveon')) AS eevee_choices
+FROM characters c
+WHERE c.is_active = 1 AND CAST(c.external_id AS INTEGER) BETWEEN 1 AND 1025`;
+
+const [catalogResponse] = JSON.parse(execFileSync("wrangler", [
+  "d1", "execute", "family-reward-db-production", "--config", "wrangler.production.jsonc",
+  "--remote", "--json", "--command", catalogQuery,
+], { encoding: "utf8" }));
+const catalog = catalogResponse?.results?.[0];
+if (catalog?.species !== 1025 || catalog.dex_numbers !== 1025 || catalog.obtainable !== 1025 || catalog.eevee_choices !== 8) {
+  throw new Error("Unexpected production catalog: " + JSON.stringify(catalog));
+}
+
+console.log("Production D1 verified: 1,025 obtainable Pokémon and eight Eevee evolutions.");
 console.log("Production smoke test passed:", baseUrl);

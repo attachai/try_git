@@ -130,6 +130,52 @@ describe("shop and evolution", () => {
     expect(newItem?.evolved_from).toBe(owned?.id);
     expect(child?.points_balance).toBe(300);
   });
+
+  it("requires a valid choice and only evolves each source once across simultaneous choices", async () => {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO characters (id, name, slug, type_primary, image_url, price, rarity) VALUES ('alternate', 'Alternate', 'alternate', 'Water', 'https://example.test/alternate.png', 0, 'RARE')"),
+      env.DB.prepare("INSERT INTO evolution_paths (id, from_character_id, to_character_id, point_cost) VALUES ('evo_alt', 'starter', 'alternate', 450)"),
+    ]);
+    const cookie = await sessionCookie("child-user");
+    await post("/api/shop/purchase", cookie, { characterId: "starter" });
+    const owned = await env.DB.prepare("SELECT id FROM child_characters WHERE character_id = 'starter'").first<{ id: string }>();
+    await env.DB.prepare("UPDATE child_characters SET level = 4, xp = 30 WHERE id = ?").bind(owned!.id).run();
+
+    const choose = (targetCharacterId?: string) => post("/api/collection/evolve", cookie, { childCharacterId: owned!.id, targetCharacterId });
+    const missing = await choose();
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toMatchObject({ error: { code: "EVOLUTION_CHOICE_REQUIRED" } });
+    const invalid = await choose("starter");
+    expect(invalid.status).toBe(409);
+    expect(await invalid.json()).toMatchObject({ error: { code: "EVOLUTION_NOT_AVAILABLE" } });
+
+    const [first, second] = await Promise.all([choose("evolved"), choose("alternate")]);
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    const { target, cost } = first.status === 201 ? { target: "evolved", cost: 300 } : { target: "alternate", cost: 450 };
+    const { results: collection } = await env.DB.prepare("SELECT character_id, evolved_from, level, xp FROM child_characters WHERE status = 'OWNED'").all();
+    expect(collection).toEqual([{ character_id: target, evolved_from: owned!.id, level: 4, xp: 30 }]);
+    const { results: audit } = await env.DB.prepare("SELECT to_character_id, points_used FROM evolution_transactions").all();
+    expect(audit).toEqual([{ to_character_id: target, points_used: cost }]);
+    const { results: ledger } = await env.DB.prepare("SELECT points FROM point_transactions WHERE transaction_type = 'EVOLUTION'").all();
+    expect(ledger).toEqual([{ points: -cost }]);
+    const child = await env.DB.prepare("SELECT points_balance FROM children WHERE id = 'child'").first();
+    expect(child).toEqual({ points_balance: 600 - cost });
+  });
+
+  it("keeps the source and rolls back the selected target when the child cannot pay", async () => {
+    await env.DB.prepare("UPDATE evolution_paths SET point_cost = 800 WHERE id = 'evo'").run();
+    const cookie = await sessionCookie("child-user");
+    await post("/api/shop/purchase", cookie, { characterId: "starter" });
+    const owned = await env.DB.prepare("SELECT id FROM child_characters WHERE character_id = 'starter'").first<{ id: string }>();
+
+    const response = await post("/api/collection/evolve", cookie, { childCharacterId: owned!.id, targetCharacterId: "evolved" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "INSUFFICIENT_POINTS" } });
+    const { results } = await env.DB.prepare("SELECT character_id, status FROM child_characters").all();
+    expect(results).toEqual([{ character_id: "starter", status: "OWNED" }]);
+    const child = await env.DB.prepare("SELECT points_balance FROM children WHERE id = 'child'").first();
+    expect(child).toEqual({ points_balance: 600 });
+  });
 });
 
 describe("adding children", () => {
