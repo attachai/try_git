@@ -5,6 +5,7 @@ import type { EvolutionStep } from "../../shared/types";
 
 type ShopCharacter = {
   id: string;
+  external_id: string | null;
   name: string;
   slug: string;
   type_primary: string;
@@ -51,7 +52,7 @@ export async function shopRoutes(request: Request, env: Env, pathname: string) {
 
   if ((pathname === "/api/shop" || pathname === "/api/characters") && request.method === "GET") {
     const result = await env.DB.prepare(
-      `SELECT c.id, c.name, c.slug, c.type_primary, c.type_secondary, c.image_url, c.price, c.rarity,
+      `SELECT c.id, c.external_id, c.name, c.slug, c.type_primary, c.type_secondary, c.image_url, c.price, c.rarity,
               CASE WHEN cc.id IS NULL THEN 0 ELSE 1 END AS owned
        FROM characters c
        LEFT JOIN children child ON child.user_id = ?

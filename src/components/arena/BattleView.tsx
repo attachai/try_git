@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { usePlayback, type Display, type Float } from "./usePlayback";
-import { isMuted, setMuted, sfx } from "./sound";
+import { usePlayback } from "./usePlayback";
+import BattleStage from "./BattleStage";
+import { BattleCommands, BattleLog, BattleSoundToggle, BattleStatus } from "./BattleControls";
+import { sfx } from "./sound";
 import { api } from "../../lib/api";
 import {
-  activeFighter, COMBOS, EMOTES, ENERGY_MAX, ITEMS, other, specialCost, SPECIALS, THEMES, STATUS_INFO, ULT_MAX, ULTIMATE_NAMES, ULTIMATE_POWER, ultOf,
+  activeFighter, COMBOS, EMOTES, ITEMS, other, THEMES, ULT_MAX, ultOf,
   WEATHER, weatherMultiplier,
-  type Action, type Fighter, type Side, type Team,
+  type Action, type Side,
 } from "../../../shared/arena";
 import { typeMultiplier } from "../../../shared/battle";
-import { TypeBadges } from "../TypeBadge";
 import { TYPE_ICON } from "../../../shared/types";
 import { TOURNAMENT_STAGES } from "../../../shared/progression";
 import type { RoomResults, RoomView } from "./useRoom";
 
-const LOG_SHOWN = 6;
-const DANGER_PERCENT = 25;
 const EMOTE_FLOAT_MS = 2200;
 // Intro beats: the VS reveal, a 3-2-1 countdown, then FIGHT!
 const INTRO: { text: string; ms: number }[] = [
@@ -47,72 +46,6 @@ function Results({ results }: { results: RoomResults }) {
   );
 }
 
-function specialText(fighter: Fighter) {
-  const special = SPECIALS[fighter.type_primary] ?? SPECIALS.Normal;
-  const effect = special.target
-    ? "ศัตรูติด " + STATUS_INFO[special.target.kind].icon + " " + STATUS_INFO[special.target.kind].label
-    : special.self
-      ? "ได้ " + STATUS_INFO[special.self.kind].icon + " " + STATUS_INFO[special.self.kind].label
-      : special.pierce ? "ไม่สนเกราะ" : special.drain ? "ดูด HP" : special.heal ? "ฟื้น HP" : "";
-  return { name: special.name, detail: "แรง ×" + special.power + " · ไม่พลาด · " + effect };
-}
-
-type CardProps = {
-  team: Team; side: Side; isTurn: boolean; mine: boolean;
-  display: Display | null; sprite?: string; floats: Float[];
-};
-
-function FighterCard({ team, side, isTurn, mine, display, sprite, floats }: CardProps) {
-  // While events play, show the fighter and HP of that moment instead of the final state.
-  const active = display ? display.active[side] : team.active;
-  const fighter = team.fighters[active];
-  const hp = display ? display.hp[side][active] : fighter.hp;
-  const percent = Math.round((hp / fighter.stats.hp) * 100);
-  return (
-    <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "")}>
-      <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
-        <img src={fighter.image_url} alt={fighter.name} />
-        {floats.map((float) => <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>)}
-      </div>
-      <div className="arena-fighter-info">
-        <div className="arena-fighter-top">
-          <strong>{fighter.name}{fighter.level ? <span className="level-chip">Lv.{fighter.level}</span> : null}</strong>
-          <TypeBadges primary={fighter.type_primary} secondary={fighter.type_secondary} iconOnly />
-          <span className="arena-owner">{SIDE_LABEL[side]}</span>
-        </div>
-        <div className="arena-hp" aria-label={"HP " + hp + " จาก " + fighter.stats.hp}>
-          <span className="arena-hp-chip" style={{ width: percent + "%" }} />
-          <span className={"arena-hp-fill" + (percent <= 25 ? " low" : percent <= 50 ? " mid" : "")} style={{ width: percent + "%" }} />
-        </div>
-        <div className="arena-fighter-bottom">
-          <small>❤️ {hp}/{fighter.stats.hp}</small>
-          <span className="arena-energy" aria-label={"พลัง " + team.energy}>
-            {Array.from({ length: ENERGY_MAX }, (_, i) => <span key={i} className={i < team.energy ? "on" : ""}>⚡</span>)}
-          </span>
-        </div>
-        <div className={"arena-ult" + (ultOf(team) >= ULT_MAX ? " ready" : "")} aria-label={"หลอดไม้ตาย " + ultOf(team) + "%"}>
-          <span className="arena-ult-icon">💥</span>
-          <span className="arena-ult-track"><span style={{ width: Math.round((ultOf(team) / ULT_MAX) * 100) + "%" }} /></span>
-          <small>{ultOf(team) >= ULT_MAX ? "พร้อม!" : ultOf(team) + "%"}</small>
-        </div>
-        <div className="arena-statuses">
-          {fighter.guard && <span title="ตั้งรับ">🛡️ ตั้งรับ</span>}
-          {fighter.statuses.map((status) => (
-            <span key={status.kind}>{STATUS_INFO[status.kind].icon} {STATUS_INFO[status.kind].label} {status.turns}</span>
-          ))}
-        </div>
-        <div className="arena-bench">
-          {team.fighters.map((member, index) => (
-            <span key={member.id + index} className={((display ? display.hp[side][index] : member.hp) <= 0 ? "out" : "") + (index === active ? " active" : "")}>
-              {(display ? display.hp[side][index] : member.hp) <= 0 ? "✗" : index + 1}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 type Props = { view: RoomView; onView: (view: RoomView) => void };
 
 export default function BattleView({ view, onView }: Props) {
@@ -125,19 +58,16 @@ export default function BattleView({ view, onView }: Props) {
   const foeFighter = activeFighter(state, foe);
   const autoPlays = me === "PARENT" && view.room.auto_parent;
   const myTurn = state.turn === me && !state.winner && !autoPlays;
-  const special = specialText(myFighter);
-  const cost = specialCost(state);
   const theme = state.theme ? THEMES[state.theme] : null;
   const advantage = typeMultiplier(myFighter.type_primary, foeFighter);
-  const { display, fx, playing, log } = usePlayback(state, me);
-  const [muted, setMutedState] = useState(isMuted);
+  const { display, fx, playing, log, skip } = usePlayback(state, me);
   const [intro, setIntro] = useState(() => {
     if (state.round !== 1 || (state.eventSeq ?? 0) > 0) return -1;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return -1;
     try { return sessionStorage.getItem(introKey(view.room.code, view.room.stage)) ? -1 : 0; } catch { return 0; }
   });
   const canAct = myTurn && !playing && intro < 0;
   const finished = Boolean(state.winner) && !playing;
-  const ultReady = ultOf(state.teams[me]) >= ULT_MAX;
   const [choosingSwitch, setChoosingSwitch] = useState(false);
   const myTeam = state.teams[me];
   const bench = myTeam.fighters.map((fighter, index) => ({ fighter, index })).filter(({ fighter, index }) => index !== myTeam.active && fighter.hp > 0);
@@ -147,24 +77,22 @@ export default function BattleView({ view, onView }: Props) {
   // A combo my current monster can land right now.
   const readyCombo = COMBOS.find((combo) => combo.types.includes(myFighter.type_primary) && foeFighter.statuses.some((status) => status.kind === combo.needs));
 
+  function finishIntro() {
+    try { sessionStorage.setItem(introKey(view.room.code, view.room.stage), "1"); } catch { /* shows again next time */ }
+    setIntro(-1);
+  }
+
   // Intro: step through the beats once per room per device.
   useEffect(() => {
     if (intro < 0) return;
     if (intro >= INTRO.length) {
-      try { sessionStorage.setItem(introKey(view.room.code, view.room.stage), "1"); } catch { /* shows again next time */ }
-      setIntro(-1);
+      finishIntro();
       return;
     }
     if (INTRO[intro].text === "FIGHT!") sfx.fight(); else if (intro > 0) sfx.count();
     const timer = window.setTimeout(() => setIntro(intro + 1), INTRO[intro].ms);
     return () => window.clearTimeout(timer);
   }, [intro]);
-
-  // Low-HP drama for my active monster.
-  const myActive = display ? display.active[me] : state.teams[me].active;
-  const myHp = display ? display.hp[me][myActive] : state.teams[me].fighters[myActive].hp;
-  const danger = !state.winner && myHp > 0 && myHp / state.teams[me].fighters[myActive].stats.hp <= DANGER_PERCENT / 100;
-  useEffect(() => { if (danger) sfx.heartbeat(); }, [danger, myActive]);
 
   // Emoji reactions: show the other side's new ones, and mine right away when sent.
   const [emoteFloats, setEmoteFloats] = useState<{ id: number; side: Side; emoji: string; x: number }[]>([]);
@@ -189,13 +117,8 @@ export default function BattleView({ view, onView }: Props) {
     } catch { /* too fast or room closed: ignore */ }
   }
 
-  function toggleSound() {
-    setMuted(!muted);
-    setMutedState(!muted);
-  }
-
   async function act(action: Action, target?: number) {
-    if (busy) return;
+    if (busy || !canAct) return;
     try {
       setBusy(true);
       setMessage("");
@@ -233,14 +156,15 @@ export default function BattleView({ view, onView }: Props) {
       setBusy(false);
     }
   }
+
+  const turnStatus = intro >= 0 ? "กำลังเข้าสนาม" : playing ? "กำลังแสดงผลการต่อสู้" : state.winner ? "จบการต่อสู้"
+    : autoPlays ? "ระบบกำลังเล่นแทนคุณ" : canAct ? "ตาของคุณ · เลือกท่าได้เลย" : "รอ" + SIDE_LABEL[state.turn] + "เลือกท่า";
+
   return (
     <section className="panel arena-battle">
       <div className="section-heading">
         <h2>⚔️ {tournament ? "ยก" : "รอบ"} {state.round}</h2>
-        <span className="arena-heading-right">
-          <span className={canAct ? "arena-your-turn" : ""}>{playing || intro >= 0 ? "⚔️ ..." : state.winner ? "จบการต่อสู้" : state.turn === me ? "ตาของคุณ!" : "ตาของ" + SIDE_LABEL[state.turn]}</span>
-          <button className="arena-sound" onClick={toggleSound} aria-label={muted ? "เปิดเสียง" : "ปิดเสียง"}>{muted ? "🔇" : "🔊"}</button>
-        </span>
+        <BattleSoundToggle />
       </div>
 
       {tournament && stage && (
@@ -263,40 +187,8 @@ export default function BattleView({ view, onView }: Props) {
         {theme && <small className="arena-theme-rule">📜 {theme.rule}</small>}
       </div>
 
-      <div className={"arena-stage " + fx.screen + (danger ? " danger" : "") + " stage-" + (state.weather ?? "CLEAR").toLowerCase() + (state.theme ? " theme-" + state.theme.toLowerCase() : "") + (state.winner ? " battle-finished" : state.turn === me ? " turn-mine" : " turn-foe")}>
-        <div className="arena-scene" aria-hidden="true">
-          <span className="arena-scene-orb" />
-          <span className="arena-scene-landmark" />
-          <span className="arena-scene-horizon" />
-          <span className="arena-scene-floor" />
-          <span className="arena-platform platform-foe" />
-          <span className="arena-platform platform-mine" />
-          <span className="arena-spotlight spotlight-foe" />
-          <span className="arena-spotlight spotlight-mine" />
-          <span className="arena-ambient">
-            {Array.from({ length: 8 }, (_, i) => <i key={i} />)}
-          </span>
-        </div>
-        <div className="arena-venue-badge" aria-hidden="true">
-          <span>{theme?.icon ?? "⚔️"}</span>
-          <strong>{theme?.label ?? "สนามประลอง"}</strong>
-          <small>ROUND {state.round}</small>
-        </div>
-        <div className={"arena-weather weather-" + (state.weather ?? "CLEAR").toLowerCase()} aria-hidden="true">
-          {Array.from({ length: 14 }, (_, i) => <span key={i} style={{ left: ((i * 29) % 100) + "%", animationDelay: ((i * 0.37) % 2).toFixed(2) + "s" }} />)}
-        </div>
-        {state.theme && <div className={"arena-backdrop backdrop-" + state.theme.toLowerCase()} aria-hidden="true" />}
-        {fx.field && (
-          <div className={"arena-field-fx fx-field-" + fx.field.kind.toLowerCase() + (fx.field.side === me ? " on-me" : " on-foe")} aria-hidden="true">
-            {fx.field.kind === "METEOR" && <span className="meteor">☄️</span>}
-            {fx.field.kind === "LIGHTNING" && <span className="bolt">⚡</span>}
-            {fx.field.kind === "RAINBOW" && <span className="rainbow">🌈</span>}
-            {fx.field.kind === "GIFT" && <span className="gift">🎁</span>}
-            {fx.field.kind === "LAVA" && <span className="lava" />}
-            {fx.field.kind === "CHEER" && <span className="crowd">{"🙌📣🎉👏🙌📣🎉👏"}</span>}
-          </div>
-        )}
-        {intro >= 0 && intro < INTRO.length && (
+      <BattleStage state={state} me={me} labels={SIDE_LABEL} display={display} fx={fx} playing={playing} canAct={canAct}
+        intro={intro >= 0 && intro < INTRO.length && (
           <div className="arena-intro" aria-live="assertive">
             {intro === 0 ? (
               <div className="arena-intro-vs">
@@ -310,40 +202,15 @@ export default function BattleView({ view, onView }: Props) {
             )}
           </div>
         )}
-        {fx.cutin && (
-          <div className={"arena-cutin cutin-" + fx.cutin.type + (fx.cutin.side === me ? " mine" : " foe")} aria-hidden="true">
-            <img src={state.teams[fx.cutin.side].fighters[fx.cutin.index]?.image_url} alt="" />
-            <strong>💥 {fx.cutin.name}!!</strong>
-          </div>
-        )}
-        {fx.commentary && <div key={fx.commentary.id} className={"arena-commentary tone-" + fx.commentary.tone}>{fx.commentary.text}</div>}
-        {emoteFloats.map((item) => (
+        reactions={emoteFloats.map((item) => (
           <span key={item.id} className={"arena-emote " + (item.side === me ? "mine" : "foe")} style={{ left: item.x + "%" }}>{item.emoji}</span>
         ))}
-        {fx.banner && <div className={"arena-banner-move move-" + fx.banner.type}>{fx.banner.text}</div>}
-        {fx.projectile && <div className={"arena-projectile from-" + (fx.projectile.from === me ? "me" : "foe")}>{fx.projectile.icon}</div>}
-        <FighterCard team={state.teams[foe]} side={foe} isTurn={state.turn === foe && !state.winner && !playing} mine={false}
-          display={display} sprite={fx.sprite[foe]} floats={fx.floats.filter((f) => f.side === foe)} />
-        <div className="arena-vs">VS</div>
-        <FighterCard team={state.teams[me]} side={me} isTurn={canAct} mine
-          display={display} sprite={fx.sprite[me]} floats={fx.floats.filter((f) => f.side === me)} />
-        {fx.confetti && (
-          <div className="arena-confetti" aria-hidden="true">
-            {Array.from({ length: 24 }, (_, i) => <span key={i} style={{ left: (i * 37) % 100 + "%", animationDelay: (i % 8) * 0.12 + "s" }}>{["🎉", "✨", "⭐", "🏆"][i % 4]}</span>)}
-          </div>
-        )}
-      </div>
+      />
 
-      <div className="arena-emote-bar" aria-label="ส่งอีโมจิ">
-        {EMOTES.map((emoji) => <button key={emoji} onClick={() => sendEmote(emoji)} aria-label={"ส่ง " + emoji}>{emoji}</button>)}
-      </div>
-
-      <ol className="arena-log" aria-live="polite">
-        {log.slice(-LOG_SHOWN).map((line, index) => <li key={log.length - LOG_SHOWN + index}>{line}</li>)}
-      </ol>
+      <BattleStatus text={turnStatus} ready={canAct && !busy} onSkip={intro >= 0 ? finishIntro : playing ? skip : undefined} />
 
       {state.winner && !finished ? (
-        <p className="muted arena-waiting">⚔️ ...</p>
+        null
       ) : roundWon ? (
         <div className="arena-result win">
           <strong>🏆 ชนะ{stage?.label}!</strong>
@@ -379,7 +246,7 @@ export default function BattleView({ view, onView }: Props) {
           {view.results && <Results results={view.results} />}
         </div>
       ) : autoPlays ? (
-        <p className="muted">ระบบกำลังเล่นแทนคุณ ดูการต่อสู้ได้เลย</p>
+        null
       ) : (
         <>
           {canAct && readyCombo && (
@@ -390,33 +257,17 @@ export default function BattleView({ view, onView }: Props) {
           )}
           {canAct && advantage !== 1 && (
             <p className={"arena-hint" + (advantage > 1 ? " good" : " bad")}>
-              {advantage > 1 ? "💡 ได้เปรียบธาตุ ×" + advantage + " ตีแรงขึ้น!" : "⚠️ แพ้ทางธาตุ ×" + advantage + " ลองใช้ท่าพิเศษหรือตั้งรับ"}
+              {advantage > 1 ? "💡 ได้เปรียบธาตุ ×" + advantage + " ตีแรงขึ้น!" : "⚠️ แพ้ทางธาตุ ×" + advantage + " ลองสลับตัวหรือตั้งรับ"}
             </p>
           )}
-          {ultReady && (
-            <button className="arena-ultimate" disabled={!canAct || busy} onClick={() => act("ULTIMATE")}>
-              <strong>💥 ท่าไม้ตาย: {ULTIMATE_NAMES[myFighter.type_primary] ?? ULTIMATE_NAMES.Normal}!</strong>
-              <small>แรง ×{ULTIMATE_POWER} · ไม่พลาด · ได้ผลท่าพิเศษด้วย · ไม่ใช้ ⚡</small>
-            </button>
-          )}
-          {canAct && !ultReady && ultOf(state.teams[foe]) >= ULT_MAX && (
+          {canAct && ultOf(state.teams[foe]) >= ULT_MAX && (
             <p className="arena-hint bad">⚠️ ไม้ตายของอีกฝ่ายพร้อมแล้ว! ตั้งรับจะลดความเสียหายครึ่งหนึ่ง</p>
           )}
-          <div className="arena-actions">
-            <button disabled={!canAct || busy} onClick={() => act("ATTACK")}>
-              <strong>⚔️ โจมตี</strong><small>อาจโดนหลบ</small>
-            </button>
-            <button className="special" disabled={!canAct || busy || state.teams[me].energy < cost} onClick={() => act("SPECIAL")}>
-              <strong>🌟 {special.name}</strong><small>⚡{cost} · {special.detail}</small>
-            </button>
-            <button disabled={!canAct || busy} onClick={() => act("GUARD")}>
-              <strong>🛡️ ตั้งรับ</strong><small>ลดครึ่ง · ⚡+1</small>
-            </button>
-          </div>
+          <BattleCommands state={state} side={me} disabled={!canAct || busy} onAction={act} />
           {(bench.length > 0 || item) && (
             <div className="arena-secondary">
               {bench.length > 0 && (
-                <button disabled={!canAct || busy} className={choosingSwitch ? "active" : ""} onClick={() => setChoosingSwitch(!choosingSwitch)}>
+                <button disabled={!canAct || busy} aria-expanded={choosingSwitch} className={choosingSwitch ? "active" : ""} onClick={() => setChoosingSwitch(!choosingSwitch)}>
                   🔄 สลับตัว
                 </button>
               )}
@@ -446,10 +297,13 @@ export default function BattleView({ view, onView }: Props) {
               })}
             </div>
           )}
-          {!myTurn && !playing && <p className="muted arena-waiting">รอ{SIDE_LABEL[state.turn]}เลือกท่า...</p>}
         </>
       )}
-      {message && <p className="feedback">{message}</p>}
+      {message && <p className="feedback" role="alert">{message}</p>}
+      <div className="arena-emote-bar" aria-label="ส่งอีโมจิ">
+        {EMOTES.map((emoji) => <button key={emoji} onClick={() => sendEmote(emoji)} aria-label={"ส่ง " + emoji}>{emoji}</button>)}
+      </div>
+      <BattleLog log={log} />
     </section>
   );
 }

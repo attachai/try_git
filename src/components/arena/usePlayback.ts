@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { FIELD_EVENTS, ITEMS, STATUS_INFO, WEATHER, type BattleEvent, type BattleState, type FieldEventKind, type Side } from "../../../shared/arena";
 import { TYPE_ICON } from "../../../shared/types";
 import { buzz, sfx } from "./sound";
 
 export type Float = { id: number; side: Side; text: string; tone: string };
+export type Impact = { id: number; side: Side; type: string; tone: "hit" | "critical" | "shield" };
 export type Fx = {
   sprite: Partial<Record<Side, string>>;
   floats: Float[];
@@ -14,11 +15,12 @@ export type Fx = {
   cutin: { side: Side; name: string; type: string; index: number } | null;
   commentary: { id: number; text: string; tone: string } | null;
   field: { kind: FieldEventKind; side: Side } | null;
+  impact: Impact | null;
 };
 // What the cards should show while events play: which fighter is out and its HP.
 export type Display = { active: Record<Side, number>; hp: Record<Side, number[]> };
 
-const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null };
+const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
 const COMMENTARY_MS = 1500;
 const STREAK_CALLOUT = 3;
 const FLOAT_MS = 1200;
@@ -42,6 +44,7 @@ function snapshot(state: BattleState): Display {
 export function usePlayback(state: BattleState, me: Side) {
   const lastSeq = useRef(state.eventSeq ?? 0);
   const shown = useRef<BattleState>(state);
+  const skipCurrent = useRef<(() => void) | null>(null);
   const floatId = useRef(0);
   // Hits landed in a row per side, for the "on fire" callout; survives across batches.
   const streak = useRef<Record<Side, number>>({ CHILD: 0, PARENT: 0 });
@@ -51,7 +54,7 @@ export function usePlayback(state: BattleState, me: Side) {
   // The log from before the new events, so lines don't spoil what hasn't animated yet.
   const [heldLog, setHeldLog] = useState<string[]>(state.log);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = (state.events ?? []).filter((event) => event.seq > lastSeq.current);
     if (pending.length === 0) {
       shown.current = state;
@@ -61,8 +64,25 @@ export function usePlayback(state: BattleState, me: Side) {
     const current = snapshot(shown.current);
     setHeldLog(shown.current.log);
     shown.current = state;
+    setFx(EMPTY_FX);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setPlaying(false);
+      setDisplay(null);
+      return;
+    }
     const timers: number[] = [];
     let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+      skipCurrent.current = null;
+    };
+    skipCurrent.current = () => {
+      cancel();
+      setFx(EMPTY_FX);
+      setDisplay(null);
+      setPlaying(false);
+    };
 
     const addFloat = (side: Side, text: string, tone: string) => {
       const id = ++floatId.current;
@@ -83,7 +103,7 @@ export function usePlayback(state: BattleState, me: Side) {
 
     function play(event: BattleEvent) {
       const foe: Side = event.side === "CHILD" ? "PARENT" : "CHILD";
-      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, cutin: null, field: null }));
+      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, cutin: null, field: null, impact: null }));
       switch (event.kind) {
         case "attack":
           sfx.swing();
@@ -110,7 +130,7 @@ export function usePlayback(state: BattleState, me: Side) {
           }));
           say("ท่าไม้ตาย!!! 💥", "ultimate");
           break;
-        case "hit":
+        case "hit": {
           setHp(event);
           if (event.crit) { sfx.crit(); buzz([40, 30, 60]); } else sfx.hit();
           streak.current[foe] += 1;
@@ -118,18 +138,20 @@ export function usePlayback(state: BattleState, me: Side) {
           else if (event.crit) say("โอ้โห! คริติคอลสุดแรง! 💥", "crit");
           else if ((event.multiplier ?? 1) >= 2) say("แรงสุดๆ! ได้เปรียบธาตุ ×2!", "good");
           else if (streak.current[foe] === STREAK_CALLOUT) say("ตีโดนติดกัน " + STREAK_CALLOUT + " ครั้ง! ร้อนแรง 🔥", "hype");
-          setFx((fx) => ({ ...fx, sprite: { [event.side]: "hurt" }, screen: event.crit ? "shake" : "" }));
-          addFloat(event.side, (event.crit ? "CRITICAL! " : "") + "−" + event.amount, event.crit ? "crit" : "damage");
+          const impact: Impact = { id: event.seq, side: event.side, type: (event.type ?? "Normal").toLowerCase(), tone: event.guarded ? "shield" : event.crit ? "critical" : "hit" };
+          setFx((fx) => ({ ...fx, sprite: { [event.side]: event.guarded ? "guard" : "hurt" }, screen: event.crit && !event.guarded ? "shake" : "", impact }));
+          addFloat(event.side, (event.crit ? "คริติคอล " : "") + "−" + event.amount, event.crit ? "crit" : "damage");
           if ((event.multiplier ?? 1) >= 1.5) addFloat(event.side, "ได้เปรียบ! ×" + event.multiplier, "good");
           else if ((event.multiplier ?? 1) < 1) addFloat(event.side, "แพ้ทาง ×" + event.multiplier, "weak");
           if (event.guarded) addFloat(event.side, "🛡️ ลดครึ่ง", "shield");
           break;
+        }
         case "miss":
           sfx.miss();
           streak.current[foe] = 0;
           say("หลบสวย! 💨", "cool");
           setFx((fx) => ({ ...fx, sprite: { [event.side]: "dodge" } }));
-          addFloat(event.side, "MISS 💨", "miss");
+          addFloat(event.side, "หลบได้ 💨", "miss");
           break;
         case "heal":
           setHp(event);
@@ -199,14 +221,14 @@ export function usePlayback(state: BattleState, me: Side) {
           sfx.faint();
           buzz(120);
           streak.current[event.side] = 0;
-          current.hp[event.side] = current.hp[event.side].map((hp, i) => (i === event.index ? 0 : hp));
+          setHp({ ...event, hp: 0 });
           setFx((fx) => ({ ...fx, sprite: { [event.side]: "faint" } }));
           break;
         case "switch":
           current.active[event.side] = event.index;
           setDisplay({ active: { ...current.active }, hp: { CHILD: [...current.hp.CHILD], PARENT: [...current.hp.PARENT] } });
           sfx.enter();
-          setFx((fx) => ({ ...fx, sprite: { [event.side]: "enter" } }));
+          setFx((fx) => ({ ...fx, sprite: { [event.side]: "enter" }, floats: fx.floats.filter((float) => float.side !== event.side) }));
           if (current.hp[event.side].length > 1 && alive(event.side) === 1) say("ตัวสุดท้าย! ฮึดสู้!! 🔥", "clutch");
           break;
         case "win":
@@ -228,16 +250,14 @@ export function usePlayback(state: BattleState, me: Side) {
     }
     timers.push(window.setTimeout(() => {
       if (cancelled) return;
+      skipCurrent.current = null;
       setDisplay(null);
       setPlaying(false);
       setFx((fx) => ({ ...EMPTY_FX, confetti: fx.confetti, floats: fx.floats }));
     }, delay));
 
-    return () => {
-      cancelled = true;
-      timers.forEach((timer) => window.clearTimeout(timer));
-    };
-  }, [state.eventSeq]);
+    return cancel;
+  }, [state.eventSeq, me]);
 
-  return { display, fx, playing, log: playing ? heldLog : state.log };
+  return { display, fx, playing, log: playing ? heldLog : state.log, skip: () => skipCurrent.current?.() };
 }

@@ -4,6 +4,7 @@ import ProfileLogin from "./components/ProfileLogin";
 import QuestBoard from "./components/QuestBoard";
 import GachaBox from "./components/GachaBox";
 import Pokedex from "./components/Pokedex";
+import CatalogSearch, { CATALOG_PAGE_SIZE, matchesPokemon } from "./components/CatalogSearch";
 import { TypeBadges } from "./components/TypeBadge";
 import { TYPE_INFO, type EvolutionOption, type EvolutionStep } from "../shared/types";
 import StatBlock, { LevelBar } from "./components/StatBlock";
@@ -26,7 +27,7 @@ type HistoryItem = {
   created_at: string; created_by_name?: string | null;
 };
 type ShopCharacter = {
-  id: string; name: string; slug: string; type_primary: string; type_secondary?: string | null;
+  id: string; external_id: string | null; name: string; slug: string; type_primary: string; type_secondary?: string | null;
   image_url: string; price: number; rarity: string; owned: number;
   evolutions: EvolutionStep[];
 };
@@ -189,6 +190,9 @@ export default function App() {
   const historyTarget = useRef("");
   const [shopType, setShopType] = useState("");
   const [shopRarity, setShopRarity] = useState("");
+  const [shopQuery, setShopQuery] = useState("");
+  const [shopAffordable, setShopAffordable] = useState(false);
+  const [shopLimit, setShopLimit] = useState(CATALOG_PAGE_SIZE);
   const [collection, setCollection] = useState<CollectionItem[]>([]);
   const ownedCharacterIds = useMemo(() => new Set(collection.map((item) => item.character_id)), [collection]);
   const [mode, setMode] = useState<"EARN" | "DEDUCT">("EARN");
@@ -220,15 +224,16 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
 
-  // Shop filters: element (primary or secondary type) and rarity. Counts on each chip
-  // reflect the other filter, so a chip never promises results that aren't there.
+  const shopCandidates = useMemo(() => shop.filter((character) => matchesPokemon(character, shopQuery)
+    && (!shopAffordable || (!character.owned && character.price <= (child?.points_balance ?? 0)))),
+  [shop, shopQuery, shopAffordable, child?.points_balance]);
   const shopTypes = useMemo(
     () => Object.keys(TYPE_INFO).filter((type) => shop.some((character) => hasType(character, type))),
     [shop],
   );
   const shownShop = useMemo(
-    () => shop.filter((character) => (!shopType || hasType(character, shopType)) && (!shopRarity || character.rarity === shopRarity)),
-    [shop, shopType, shopRarity],
+    () => shopCandidates.filter((character) => (!shopType || hasType(character, shopType)) && (!shopRarity || character.rarity === shopRarity)),
+    [shopCandidates, shopType, shopRarity],
   );
 
   const activeChild = useMemo(
@@ -339,6 +344,8 @@ export default function App() {
       refreshHistory(selectedChildId).catch(() => undefined);
     }
   }, [selectedChildId, user?.role]);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [childTab, parentTab]);
 
   const myMembership = families.flatMap((family) => family.members ?? []).find((member) => member.user_id === user?.id);
 
@@ -785,16 +792,16 @@ export default function App() {
 
         {activeChild && !showFamily && !showArena && (
           <>
-            <section className="hero-card game-hero">
+            {(!isChild || showHome || showHistory || childTab === "collection") && <section className="hero-card game-hero">
               <div>
                 <p className="eyebrow">คะแนนสะสม</p>
                 <h1>{activeChild.display_name}</h1>
                 <p className="balance"><span>⭐</span> {activeChild.points_balance.toLocaleString()} คะแนน</p>
               </div>
               <div className="avatar" aria-hidden="true">{activeChild.avatar_url ? <img src={activeChild.avatar_url} alt="" /> : isChild ? "🧒🎒" : "🧒"}</div>
-            </section>
+            </section>}
 
-            {message && <p className="feedback global-feedback">{message}</p>}
+            {message && <p className="feedback global-feedback" role="status">{message}</p>}
 
             {user.role === "PARENT" && showHome && (
               <section className="panel">
@@ -877,25 +884,10 @@ export default function App() {
             )}
 
             {isChild && childTab === "home" && (
-              <QuestBoard
-                role="CHILD"
-                childId={activeChild.id}
-                childName={activeChild.display_name}
-                onChanged={refreshAfterQuest}
-                onCelebrate={(title, detail) => setCelebration({ title, detail })}
-              />
-            )}
-
-            {isChild && childTab === "home" && (
-              <button className="arena-banner" onClick={() => setChildTab("arena")}>
-                <span aria-hidden="true">⚔️</span>
-                <div><strong>Arena</strong><small>ใส่รหัสห้องแล้วท้าสู้พ่อแม่!</small></div>
-                <span aria-hidden="true">›</span>
-              </button>
-            )}
-
-            {isChild && childTab === "home" && (
-              <button className="arena-banner adventure-banner" onClick={() => setChildTab("adventure")}><span aria-hidden="true">🗺️</span><div><strong>การเดินทางของซาโตชิ</strong><small>120 ด่าน · 8 ภูมิภาค · เล่นเองวันละ 5 ครั้ง</small></div><span aria-hidden="true">›</span></button>
+              <div className="game-launch">
+                <button className="arena-banner adventure-banner" onClick={() => setChildTab("adventure")}><span aria-hidden="true">🗺️</span><div><strong>ออกผจญภัย</strong><small>เล่นคนเดียว · 120 ด่าน</small></div><span aria-hidden="true">›</span></button>
+                <button className="arena-banner" onClick={() => setChildTab("arena")}><span aria-hidden="true">⚔️</span><div><strong>Arena</strong><small>ดวลกับครอบครัวด้วยรหัสห้อง</small></div><span aria-hidden="true">›</span></button>
+              </div>
             )}
 
             {isChild && childTab === "adventure" && (<Adventure key={activeChild.id} childName={activeChild.display_name} onBack={() => setChildTab("home")} />)}
@@ -924,10 +916,15 @@ export default function App() {
               </section>
             )}
 
+            {isChild && childTab === "home" && (
+              <QuestBoard role="CHILD" childId={activeChild.id} childName={activeChild.display_name}
+                onChanged={refreshAfterQuest} onCelebrate={(title, detail) => setCelebration({ title, detail })} />
+            )}
+
             {isChild && childTab === "collection" && (
               <section className="panel">
-                <div className="section-heading"><h2>My Collection</h2><span>{collection.length} ตัว</span></div>
-                {collection.length === 0 ? <p className="muted">ยังไม่มีตัวละคร ไปเลือกตัวที่ชอบจากร้านกันเลย</p> : (
+                <div className="section-heading"><h2>ทีมของฉัน</h2><span>{collection.length} ตัว</span></div>
+                {collection.length === 0 ? <p className="muted">ยังไม่มีโปเกมอน <button className="link-button" onClick={() => setChildTab("shop")}>ไปเลือกที่ร้านค้า</button></p> : (
                   <div className="character-grid">
                     {collection.map((item) => (
                       <article className="character-card owned-card" key={item.child_character_id}>
@@ -954,57 +951,70 @@ export default function App() {
             )}
 
             {isChild && childTab === "shop" && (
-              <GachaBox balance={activeChild.points_balance} onChanged={refreshChildGame} />
+              <details className="panel shop-surprise">
+                <summary>🎁 กล่องสุ่มโปเกมอน</summary>
+                <GachaBox balance={activeChild.points_balance} onChanged={refreshChildGame} />
+              </details>
             )}
 
             {isChild && childTab === "shop" && (
-              <section className="panel">
-                <div className="section-heading"><h2>Character Shop</h2><span>{shownShop.length === shop.length ? shop.length + " ตัว" : shownShop.length + " จาก " + shop.length + " ตัว"}</span></div>
+              <section className="panel catalog-panel">
+                <div className="catalog-heading"><h2>ร้านโปเกมอน</h2><span className="catalog-balance">⭐ {activeChild.points_balance.toLocaleString()} แต้ม</span></div>
+                <div className="catalog-tools">
+                  <CatalogSearch value={shopQuery} onChange={(value) => { setShopQuery(value); setShopLimit(CATALOG_PAGE_SIZE); }} />
+                  <button className="catalog-toggle" aria-pressed={shopAffordable} onClick={() => { setShopAffordable(!shopAffordable); setShopLimit(CATALOG_PAGE_SIZE); }}>ซื้อไหวตอนนี้</button>
+                </div>
                 <div className="shop-filters">
                   <div className="shop-filter-row" role="group" aria-label="กรองตามระดับ">
-                    <button className={shopRarity === "" ? "active" : ""} onClick={() => setShopRarity("")}>ทุกระดับ</button>
+                    <button aria-pressed={!shopRarity} className={shopRarity === "" ? "active" : ""} onClick={() => { setShopRarity(""); setShopLimit(CATALOG_PAGE_SIZE); }}>ทุกระดับ</button>
                     {RARITIES.map((rarity) => (
-                      <button key={rarity} className={"rarity-chip chip-" + rarity.toLowerCase() + (shopRarity === rarity ? " active" : "")} onClick={() => setShopRarity(shopRarity === rarity ? "" : rarity)}>
-                        {rarity} <small>{shop.filter((character) => character.rarity === rarity && (!shopType || hasType(character, shopType))).length}</small>
+                      <button key={rarity} aria-pressed={shopRarity === rarity} className={"rarity-chip chip-" + rarity.toLowerCase() + (shopRarity === rarity ? " active" : "")} onClick={() => { setShopRarity(shopRarity === rarity ? "" : rarity); setShopLimit(CATALOG_PAGE_SIZE); }}>
+                        {rarity} <small>{shopCandidates.filter((character) => character.rarity === rarity && (!shopType || hasType(character, shopType))).length}</small>
                       </button>
                     ))}
                   </div>
                   <div className="shop-filter-row types" role="group" aria-label="กรองตามธาตุ">
-                    <button className={shopType === "" ? "active" : ""} onClick={() => setShopType("")}>ทุกธาตุ</button>
+                    <button aria-pressed={!shopType} className={shopType === "" ? "active" : ""} onClick={() => { setShopType(""); setShopLimit(CATALOG_PAGE_SIZE); }}>ทุกธาตุ</button>
                     {shopTypes.map((type) => (
                       <button
                         key={type}
                         className={shopType === type ? "active" : ""}
-                        onClick={() => setShopType(shopType === type ? "" : type)}
+                        aria-pressed={shopType === type}
+                        onClick={() => { setShopType(shopType === type ? "" : type); setShopLimit(CATALOG_PAGE_SIZE); }}
                         // Keep the selected element in view in the sideways-scrolling row.
                         ref={shopType === type ? (el) => { if (el?.parentElement) el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 8; } : undefined}
                       >
-                        {TYPE_INFO[type].icon} {TYPE_INFO[type].th} <small>{shop.filter((character) => hasType(character, type) && (!shopRarity || character.rarity === shopRarity)).length}</small>
+                        {TYPE_INFO[type].icon} {TYPE_INFO[type].th} <small>{shopCandidates.filter((character) => hasType(character, type) && (!shopRarity || character.rarity === shopRarity)).length}</small>
                       </button>
                     ))}
                   </div>
                 </div>
+                <p className="catalog-count" role="status">แสดง {Math.min(shopLimit, shownShop.length)} จาก {shownShop.length} ตัว</p>
                 {shownShop.length === 0 && (
                   <p className="muted shop-empty">
-                    ไม่มีตัวละครที่ตรงกับตัวกรอง <button className="link-button inline" onClick={() => { setShopType(""); setShopRarity(""); }}>ล้างตัวกรอง</button>
+                    ไม่พบโปเกมอนที่ตรงกับการค้นหา <button className="link-button inline" onClick={() => { setShopType(""); setShopRarity(""); setShopQuery(""); setShopAffordable(false); setShopLimit(CATALOG_PAGE_SIZE); }}>ล้างการค้นหาและตัวกรอง</button>
                   </p>
                 )}
-                <div className="character-grid">
-                  {shownShop.map((character) => (
-                    <article className="character-card" key={character.id}>
+                <div className="character-grid shop-grid">
+                  {shownShop.slice(0, shopLimit).map((character) => (
+                    <article className="character-card shop-card" key={character.id}>
                       <div className="character-art image-art"><img src={character.image_url} alt={character.name} loading="lazy" /></div>
                       <div className="card-row"><h3>{character.name}</h3><span className={"rarity rarity-" + character.rarity.toLowerCase()}>{character.rarity}</span></div>
                       <div className="type-row">
                         <TypeBadges primary={character.type_primary} secondary={character.type_secondary} />
                       </div>
-                      <EvolutionLine character={character} />
-                      <StatBlock monster={character} showMatchups={false} />
-                      <button disabled={Boolean(character.owned) || busy} className="buy-button" onClick={() => setPendingAction({ kind: "purchase", character })}>
-                        {character.owned ? "มีแล้ว ✓" : "ซื้อ · ⭐ " + character.price}
+                      <details className="shop-card-details">
+                        <summary>ค่าสถานะและวิวัฒนาการ</summary>
+                        <StatBlock monster={character} showMatchups={false} />
+                        <EvolutionLine character={character} />
+                      </details>
+                      <button disabled={Boolean(character.owned) || busy || character.price > activeChild.points_balance} className="buy-button" onClick={() => setPendingAction({ kind: "purchase", character })}>
+                        {character.owned ? "มีแล้ว ✓" : character.price > activeChild.points_balance ? "แต้มไม่พอ · ⭐ " + character.price : "ซื้อ · ⭐ " + character.price}
                       </button>
                     </article>
                   ))}
                 </div>
+                {shopLimit < shownShop.length && <button className="catalog-more" onClick={() => setShopLimit((limit) => limit + CATALOG_PAGE_SIZE)}>แสดงโปเกมอนเพิ่ม</button>}
               </section>
             )}
 
@@ -1064,12 +1074,14 @@ export default function App() {
       <nav className="bottom-nav" aria-label="เมนูหลัก">
         {isChild ? (
           <>
-            <button className={childTab === "home" ? "active" : ""} onClick={() => setChildTab("home")}><span>🏠</span>Home</button>
-            <button className={childTab === "adventure" ? "active" : ""} onClick={() => setChildTab("adventure")}><span>🗺️</span>ผจญภัย</button>
-            <button className={childTab === "shop" ? "active" : ""} onClick={() => setChildTab("shop")}><span>🛍️</span>Shop</button>
-            <button className={childTab === "collection" ? "active" : ""} onClick={() => setChildTab("collection")}><span>🎒</span>Collection</button>
-            <button className={childTab === "pokedex" ? "active" : ""} onClick={() => setChildTab("pokedex")}><span>📖</span>สมุดสะสม</button>
-            <button className={childTab === "history" ? "active" : ""} onClick={() => setChildTab("history")}><span>📜</span>History</button>
+            {([
+              ["home", "🏠", "หน้าแรก"], ["adventure", "🗺️", "ผจญภัย"], ["shop", "🛍️", "ร้านค้า"],
+              ["collection", "🎒", "ทีมของฉัน"], ["pokedex", "📖", "สมุดสะสม"], ["history", "📜", "ประวัติ"],
+            ] as const).map(([tab, icon, label]) => (
+              <button key={tab} className={childTab === tab ? "active" : ""} aria-current={childTab === tab ? "page" : undefined} onClick={() => setChildTab(tab)}>
+                <span aria-hidden="true">{icon}</span>{label}
+              </button>
+            ))}
           </>
         ) : (
           <>
