@@ -9,6 +9,7 @@ import { pokedexRoutes } from "./routes/pokedex";
 import { adventureRoutes } from "./routes/adventure";
 import { arenaRoutes } from "./routes/arena";
 import { raidRoutes } from "./routes/raid";
+import { buddyRoutes } from "./routes/buddy";
 import type { Env } from "./types";
 import { error, json } from "./lib/http";
 import { isTrustedMutation, withSecurityHeaders } from "./lib/security";
@@ -46,6 +47,8 @@ export default {
       response = (await arenaRoutes(request, env, url.pathname)) ?? error(404, "NOT_FOUND", "Not found.");
     } else if (url.pathname.startsWith("/api/raid/")) {
       response = (await raidRoutes(request, env, url.pathname)) ?? error(404, "NOT_FOUND", "Not found.");
+    } else if (url.pathname === "/api/buddy" || url.pathname.startsWith("/api/buddy/")) {
+      response = (await buddyRoutes(request, env, url.pathname)) ?? error(404, "NOT_FOUND", "Not found.");
     } else if (url.pathname === "/api/shop" || url.pathname === "/api/characters") {
       response = (await shopRoutes(request, env, url.pathname)) ?? error(404, "NOT_FOUND", "Not found.");
     } else if (

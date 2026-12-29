@@ -12,6 +12,10 @@ import {
 } from "../../shared/arena";
 import { addXp, LEVEL_MAX } from "../../shared/battle";
 import {
+  BUDDY_BATTLE_LOSS_FRIENDSHIP, BUDDY_BATTLE_WIN_FRIENDSHIP, clampFriendship,
+  displayBuddyName, friendshipInfo,
+} from "../../shared/buddy";
+import {
   ACHIEVEMENT_CODES, ACHIEVEMENTS, ARENA_QUESTS, applyRp, dailyQuests, questProgress, rankFor, RANKS, rpDelta, TOURNAMENT_LEVELS, TOURNAMENT_STAGES, unlockedBy,
   type AchievementCode, type ArenaQuestCode, type Game,
 } from "../../shared/progression";
@@ -214,12 +218,15 @@ async function awardXp(env: Env, room: Room, state: BattleState) {
   const updates: D1PreparedStatement[] = [];
   for (const fighter of state.teams.CHILD.fighters) {
     if (!fighter.owned_id) continue;
-    const owned = await env.DB.prepare("SELECT level, xp FROM child_characters WHERE id = ? AND child_id = ?")
-      .bind(fighter.owned_id, room.child_id).first<{ level: number; xp: number }>();
+    const owned = await env.DB.prepare("SELECT level, xp, friendship FROM child_characters WHERE id = ? AND child_id = ?")
+      .bind(fighter.owned_id, room.child_id).first<{ level: number; xp: number; friendship: number }>();
     if (!owned) continue; // released or evolved away mid-battle
     const gained = (state.winner === "CHILD" ? XP_WIN : XP_LOSS) + (best === fighter ? XP_MVP_BONUS : 0) + roundBonus;
     const next = addXp(owned.level, owned.xp, gained);
-    updates.push(env.DB.prepare("UPDATE child_characters SET level = ?, xp = ? WHERE id = ?").bind(next.level, next.xp, fighter.owned_id));
+    const nextFriendship = fighter.buddyHearts
+      ? clampFriendship(owned.friendship + (state.winner === "CHILD" ? BUDDY_BATTLE_WIN_FRIENDSHIP : BUDDY_BATTLE_LOSS_FRIENDSHIP))
+      : owned.friendship;
+    updates.push(env.DB.prepare("UPDATE child_characters SET level = ?, xp = ?, friendship = ? WHERE id = ?").bind(next.level, next.xp, nextFriendship, fighter.owned_id));
     awards.push({ name: fighter.name, gained, level: next.level, levels_gained: next.levelsGained });
   }
   // Rooms started before levels existed have no owned ids; leave xp_awards empty (NULL)
@@ -674,16 +681,27 @@ export async function arenaRoutes(request: Request, env: Env, pathname: string) 
       return error(400, "INVALID_TEAM", "เลือก 1-3 ตัวที่ไม่ซ้ำกัน");
     }
     const ids = parsed.data.childCharacterIds;
-    const owned = await env.DB.prepare(
-      `SELECT cc.id AS owned_id, cc.level, c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
-       FROM child_characters cc JOIN characters c ON c.id = cc.character_id
-       WHERE cc.child_id = ? AND cc.status = 'OWNED' AND cc.id IN (${ids.map(() => "?").join(",")})`,
-    ).bind(room.child_id, ...ids).all<CharacterInfo & { owned_id: string; level: number }>();
+    const [owned, childRow] = await Promise.all([
+      env.DB.prepare(
+        `SELECT cc.id AS owned_id, cc.level, cc.nickname, cc.friendship, c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
+         FROM child_characters cc JOIN characters c ON c.id = cc.character_id
+         WHERE cc.child_id = ? AND cc.status = 'OWNED' AND cc.id IN (${ids.map(() => "?").join(",")})`,
+      ).bind(room.child_id, ...ids).all<CharacterInfo & { owned_id: string; level: number; nickname: string | null; friendship: number }>(),
+      env.DB.prepare("SELECT buddy_character_id FROM children WHERE id = ?").bind(room.child_id).first<{ buddy_character_id: string | null }>(),
+    ]);
     if (owned.results.length !== ids.length) return error(400, "INVALID_TEAM", "เลือกได้เฉพาะตัวใน Collection");
     const blocked = readBlocked(room);
     const blockedPick = blocked.find((monster) => owned.results.some((candidate) => candidate.id === monster.id));
     if (blockedPick) return error(409, "CHARACTER_BLOCKED", blockedPick.name + " ถูกบล็อกในห้องนี้ ลองเลือกตัวอื่นนะ");
-    const ordered = ids.map((id) => owned.results.find((row) => row.owned_id === id)!);
+    const ordered = ids.map((id) => {
+      const row = owned.results.find((entry) => entry.owned_id === id)!;
+      const isBuddy = childRow?.buddy_character_id === row.owned_id;
+      return {
+        ...row,
+        name: displayBuddyName(row.name, row.nickname),
+        ...(isBuddy ? { buddyHearts: friendshipInfo(row.friendship).hearts } : {}),
+      };
+    });
 
     const firstRound = room.mode === "TOURNAMENT" ? TOURNAMENT_LEVELS[room.difficulty][0] : null;
     const bonus = firstRound?.levelBonus ?? 0;

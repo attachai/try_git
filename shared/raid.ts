@@ -15,6 +15,7 @@ import {
 } from "./dynamax";
 import { megaFormsFor, type MegaForm } from "./mega";
 import { teraAttackBoost, TERA_BLAST_POWER, TERA_TYPES } from "./tera";
+import { buddyEndureChance } from "./buddy";
 import { TYPE_ICON, TYPE_INFO } from "./types";
 
 export type RaidPlayer = "CHILD" | "PARENT";
@@ -57,7 +58,7 @@ export type RaidEvent = {
     | "attack" | "special" | "unity" | "hit" | "miss" | "heal" | "status" | "buff" | "tick"
     | "guard" | "cover" | "cheer" | "paralyzed" | "faint" | "switch" | "revive"
     | "shieldUp" | "shieldHit" | "shieldBreak" | "stagger" | "bossIntent"
-    | "weather" | "combo" | "mega" | "max" | "maxEnd" | "tera" | "win" | "lose";
+    | "weather" | "combo" | "mega" | "max" | "maxEnd" | "tera" | "endure" | "win" | "lose";
   actor: RaidActor;
   index?: number;
   target?: RaidActor;
@@ -680,6 +681,15 @@ function bossHitTarget(state: RaidState, intended: RaidPlayer, power: number, sp
     guarded = true;
   }
 
+  let endured = false;
+  if (
+    defender.buddyHearts && !defender.buddyEndured && defender.hp > 1 && damage >= defender.hp
+    && rng() < buddyEndureChance(defender.buddyHearts)
+  ) {
+    damage = defender.hp - 1;
+    defender.buddyEndured = true;
+    endured = true;
+  }
   damage = Math.min(damage, defender.hp);
   defender.hp -= damage;
   boss.damageDealt += damage;
@@ -694,6 +704,10 @@ function bossHitTarget(state: RaidState, intended: RaidPlayer, power: number, sp
     kind: "hit", actor: targetSide, index: team.active, amount: damage, hp: defender.hp, max: defender.stats.hp,
     crit, multiplier, guarded, coveredBy, type,
   });
+  if (endured) {
+    push(state, `💖 ${defender.name} ฮึดสู้ทนไว้ที่ 1 HP เพื่อไม่ให้เทรนเนอร์เสียใจ!!`);
+    emit(state, { kind: "endure", actor: targetSide, index: team.active, hp: defender.hp, max: defender.stats.hp });
+  }
 
   if (special?.target && defender.hp > 0 && !coveredBy) {
     addStatus(defender, special.target.kind, special.target.turns);

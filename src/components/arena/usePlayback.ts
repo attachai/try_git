@@ -40,7 +40,7 @@ const FLOAT_MS = 1200;
 const DURATION: Record<BattleEvent["kind"], number> = {
   attack: 350, special: 750, ultimate: 1400, hit: 650, miss: 550, heal: 550, status: 450, buff: 450,
   tick: 500, guard: 450, paralyzed: 450, faint: 800, switch: 550, win: 1000,
-  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000, max: 950, maxEnd: 350, tera: 950,
+  weather: 1300, combo: 700, item: 600, recall: 400, field: 1000, mega: 1000, max: 950, maxEnd: 350, tera: 950, endure: 950,
 };
 
 function snapshot(state: BattleState): Display {
@@ -285,6 +285,14 @@ export function usePlayback(state: BattleState, me: Side) {
         case "recall":
           sfx.miss();
           setFx((fx) => ({ ...fx, sprite: { [event.side]: "recall" } }));
+          break;
+        case "endure":
+          setHp(event);
+          sfx.heal();
+          buzz([40, 40, 80]);
+          setFx((fx) => ({ ...fx, sprite: { [event.side]: "heal" }, screen: "flash flash-fairy" }));
+          addFloat(event.side, "💖 ทนไว้ที่ 1 HP!", "heal");
+          say("💖 ฮึดสู้เพื่อเทรนเนอร์!!", "clutch");
           break;
         case "faint":
           sfx.faint();

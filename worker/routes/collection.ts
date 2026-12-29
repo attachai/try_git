@@ -16,8 +16,8 @@ const evolveSchema = z.object({
 
 async function currentChild(env: Env, userId: string) {
   return env.DB.prepare(
-    "SELECT id, display_name, points_balance FROM children WHERE user_id = ?",
-  ).bind(userId).first<{ id: string; display_name: string; points_balance: number }>();
+    "SELECT id, display_name, points_balance, buddy_character_id FROM children WHERE user_id = ?",
+  ).bind(userId).first<{ id: string; display_name: string; points_balance: number; buddy_character_id: string | null }>();
 }
 
 function dbError(cause: unknown) {
@@ -43,7 +43,7 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
     const [catalog, ownedRows] = await Promise.all([
       getActiveCatalog(env),
       env.DB.prepare(
-        `SELECT id AS child_character_id, character_id, acquired_at, acquisition_type, level, xp
+        `SELECT id AS child_character_id, character_id, acquired_at, acquisition_type, level, xp, nickname, friendship
          FROM child_characters
          WHERE child_id = ? AND status = 'OWNED'
          ORDER BY acquired_at DESC`,
@@ -54,6 +54,8 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
         acquisition_type: string;
         level: number;
         xp: number;
+        nickname: string | null;
+        friendship: number;
       }>(),
     ]);
 
@@ -71,6 +73,9 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
           acquisition_type: row.acquisition_type,
           level: row.level,
           xp: row.xp,
+          nickname: row.nickname,
+          friendship: row.friendship,
+          is_buddy: child.buddy_character_id === row.child_character_id,
           character_id: c.id,
           external_id: c.external_id,
           name: c.name,
@@ -171,10 +176,14 @@ export async function collectionRoutes(request: Request, env: Env, pathname: str
         // Later statements depend on this insert, so concurrent choices cannot spend the same source twice.
         env.DB.prepare(
           `INSERT INTO child_characters
-             (id, child_id, character_id, acquisition_type, evolved_from, status, level, xp)
-           SELECT ?, child_id, ?, 'EVOLUTION', id, 'OWNED', level, xp
+             (id, child_id, character_id, acquisition_type, evolved_from, status, level, xp, nickname, friendship)
+           SELECT ?, child_id, ?, 'EVOLUTION', id, 'OWNED', level, xp, nickname, friendship
            FROM child_characters WHERE id = ? AND child_id = ? AND status = 'OWNED'`,
         ).bind(nextOwnedId, evolution.to_character_id, evolution.child_character_id, child.id),
+        env.DB.prepare(
+          `UPDATE children SET buddy_character_id = ?
+           WHERE id = ? AND buddy_character_id = ? AND EXISTS (SELECT 1 FROM child_characters WHERE id = ?)`,
+        ).bind(nextOwnedId, child.id, evolution.child_character_id, nextOwnedId),
         env.DB.prepare(
           `INSERT INTO point_transactions
              (id, child_id, created_by, transaction_type, points, reason, reference_type, reference_id)

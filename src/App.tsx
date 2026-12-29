@@ -9,6 +9,8 @@ import { TypeBadges } from "./components/TypeBadge";
 import MegaBadge from "./components/MegaBadge";
 import { TYPE_INFO, type EvolutionOption, type EvolutionStep } from "../shared/types";
 import StatBlock, { LevelBar } from "./components/StatBlock";
+import BuddyCard from "./components/BuddyCard";
+import { displayBuddyName, friendshipInfo } from "../shared/buddy";
 import ArenaParent from "./components/arena/ArenaParent";
 import Adventure from "./components/Adventure";
 import ArenaChild from "./components/arena/ArenaChild";
@@ -38,6 +40,9 @@ type CollectionItem = {
   type_primary: string; type_secondary?: string | null; image_url: string; rarity: string;
   evolution_options: EvolutionOption[];
   level: number; xp: number;
+  nickname?: string | null;
+  friendship?: number;
+  is_buddy?: boolean;
 };
 type ChildTab = "home" | "shop" | "collection" | "pokedex" | "history" | "arena" | "adventure";
 type ParentTab = "home" | "quests" | "arena" | "history" | "family";
@@ -222,6 +227,7 @@ export default function App() {
   const [celebration, setCelebration] = useState<{ title: string; detail: string } | null>(null);
   const [pendingQuestCount, setPendingQuestCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [buddyRefresh, setBuddyRefresh] = useState(0);
   const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
 
   const shopCandidates = useMemo(() => shop.filter((character) => matchesPokemon(character, shopQuery)
@@ -288,7 +294,22 @@ export default function App() {
     setChild(profile.child);
     if (shopData) setShop(shopData.characters);
     setCollection(collectionData.collection);
+    setBuddyRefresh((n) => n + 1);
     await refreshHistory(profile.child.id);
+  }
+
+  async function setBuddyFromCollection(childCharacterId: string, name: string) {
+    if (busy) return;
+    try {
+      setBusy(true);
+      await api("/api/buddy/select", { method: "POST", body: JSON.stringify({ childCharacterId }) });
+      await refreshChildGame(false);
+      setCelebration({ title: "ตั้งคู่หูตัวโปรดแล้ว! 💖", detail: name + " พร้อมยืนเป็นเพื่อนบนหน้าแรกแล้ว" });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "ตั้งคู่หูไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function refreshPendingQuests() {
@@ -877,6 +898,15 @@ export default function App() {
             )}
 
             {isChild && childTab === "home" && (
+              <BuddyCard
+                collection={collection}
+                refreshKey={buddyRefresh}
+                onChanged={() => refreshChildGame(false)}
+                onGoShop={() => setChildTab("shop")}
+              />
+            )}
+
+            {isChild && childTab === "home" && (
               <div className="game-launch">
                 <button className="arena-banner adventure-banner" onClick={() => setChildTab("adventure")}><span aria-hidden="true">🗺️</span><div><strong>ออกผจญภัย</strong><small>เล่นคนเดียว · 120 ด่าน</small></div><span aria-hidden="true">›</span></button>
                 <button className="arena-banner" onClick={() => setChildTab("arena")}><span aria-hidden="true">⚔️</span><div><strong>Arena</strong><small>ดวลกับครอบครัวด้วยรหัสห้อง</small></div><span aria-hidden="true">›</span></button>
@@ -920,14 +950,28 @@ export default function App() {
                 {collection.length > 0 && <p className="muted">💎 ตัวที่มีป้ายเมก้าสามารถแปลงร่างชั่วคราวระหว่างต่อสู้ได้</p>}
                 {collection.length === 0 ? <p className="muted">ยังไม่มีโปเกมอน <button className="link-button" onClick={() => setChildTab("shop")}>ไปเลือกที่ร้านค้า</button></p> : (
                   <div className="character-grid">
-                    {collection.map((item) => (
-                      <article className="character-card owned-card" key={item.child_character_id}>
-                        <div className="character-art image-art"><img src={item.image_url} alt={item.name} loading="lazy" /></div>
-                        <div className="card-row"><h3>{item.name}</h3><span className={"rarity rarity-" + item.rarity.toLowerCase()}>{item.rarity}</span></div>
+                    {collection.map((item) => {
+                      const friend = friendshipInfo(item.friendship ?? 0);
+                      const shown = displayBuddyName(item.name, item.nickname);
+                      return (
+                      <article className={"character-card owned-card" + (item.is_buddy ? " buddy-owned" : "")} key={item.child_character_id}>
+                        <div className="character-art image-art"><img src={item.image_url} alt={shown} loading="lazy" /></div>
+                        <div className="card-row"><h3>{shown}</h3><span className={"rarity rarity-" + item.rarity.toLowerCase()}>{item.rarity}</span></div>
+                        {item.nickname && <small className="muted">({item.name})</small>}
                         <div className="type-row"><TypeBadges primary={item.type_primary} secondary={item.type_secondary} /></div>
                         <MegaBadge externalId={item.external_id} showForms />
                         <LevelBar level={item.level} xp={item.xp} />
+                        {(item.friendship ?? 0) > 0 && (
+                          <p className="collection-hearts">{"❤️".repeat(friend.hearts)} <small>{friend.title}</small></p>
+                        )}
                         <StatBlock monster={item} />
+                        {item.is_buddy ? (
+                          <div className="buddy-current-tag">💖 คู่หูตัวโปรด</div>
+                        ) : (
+                          <button type="button" className="buddy-set-btn" disabled={busy} onClick={() => setBuddyFromCollection(item.child_character_id, shown)}>
+                            ❤️ ตั้งเป็นคู่หู
+                          </button>
+                        )}
                         <CollectionEvolution
                           options={item.evolution_options}
                           owned={ownedCharacterIds}
@@ -935,7 +979,8 @@ export default function App() {
                           onSelect={(target) => setPendingAction({ kind: "evolve", item, target })}
                         />
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

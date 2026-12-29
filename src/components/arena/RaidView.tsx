@@ -192,6 +192,12 @@ export default function RaidView({ view, onView }: Props) {
           }));
           break;
         }
+        case "endure":
+          sfx.heal();
+          buzz([40, 40, 80]);
+          setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "heal" }, screen: "flash flash-fairy", banner: { text: "💖 ฮึดสู้ทนไว้ที่ 1 HP เพื่อเทรนเนอร์!!", tone: "heal" } }));
+          addFloat(ev.actor, "💖 ทนไว้ที่ 1 HP!", "heal");
+          break;
         case "faint":
           sfx.faint();
           setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "faint" } }));

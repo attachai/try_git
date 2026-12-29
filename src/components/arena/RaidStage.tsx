@@ -79,8 +79,9 @@ function AllyCard({ state, side, mine, label, sprite, floats, impact }: {
         {isTurn && <span className="raid-turn-pill">ถึงตา!</span>}
         {team.covering && <span className="raid-cover-pill">🛡️ ปกป้องคู่หู</span>}
       </div>
-      <div className={"arena-sprite raid-ally-sprite" + (alive ? " is-alive" : "") + (fighter.guard || team.covering ? " aura-guard" : "") + statusAuras + (sprite ? " fx-" + sprite : "")}>
+      <div className={"arena-sprite raid-ally-sprite" + (alive ? " is-alive" : "") + (fighter.guard || team.covering ? " aura-guard" : "") + ((fighter.buddyHearts ?? 0) >= 2 ? " aura-buddy" : "") + statusAuras + (sprite ? " fx-" + sprite : "")}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
+        {(fighter.buddyHearts ?? 0) >= 2 && <span className="buddy-stage-hearts" aria-hidden="true">💖</span>}
         {tera && <div className="tera-crystals" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
         {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
         {impact && (

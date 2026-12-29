@@ -32,11 +32,13 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
   const maxHp = display ? display.maxHp[side][active] : fighter.stats.hp;
   const percent = Math.round((hp / maxHp) * 100);
   const statusAuras = fighter.statuses.map((s) => " aura-" + s.kind.toLowerCase()).join("");
+  const buddyClass = (fighter.buddyHearts ?? 0) >= 2 ? " aura-buddy" : "";
   return (
     <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "") + (maxForm ? " is-max" : "")}
       data-tera={tera ?? undefined} style={tera ? { "--tera-color": TERA_COLORS[tera] } as CSSProperties : undefined}>
-      <div className={"arena-sprite" + (hp > 0 ? " is-alive" : "") + (fighter.guard ? " aura-guard" : "") + statusAuras + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
+      <div className={"arena-sprite" + (hp > 0 ? " is-alive" : "") + (fighter.guard ? " aura-guard" : "") + buddyClass + statusAuras + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
+        {(fighter.buddyHearts ?? 0) >= 2 && <span className="buddy-stage-hearts" aria-hidden="true">{"💖"}</span>}
         {tera && <div className="tera-crystals" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
         {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
         {impact && (

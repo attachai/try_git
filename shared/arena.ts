@@ -4,6 +4,7 @@ import { baseDamage, computeStats, typeMultiplier, type Stats } from "./battle";
 import { canDynamax, dynamaxAppearance, gigantamaxFormsFor, gmaxForm, MAX_HP_MULTIPLIER, MAX_MOVE_POWER, MAX_TURNS, maxMoveFor, type MaxForm } from "./dynamax";
 import { megaFormsFor, type MegaForm } from "./mega";
 import { STELLAR, teraAttackBoost, TERA_BLAST_POWER, TERA_TYPES, type TeraForm } from "./tera";
+import { buddyEndureChance } from "./buddy";
 import { TYPE_ICON, TYPE_INFO } from "./types";
 
 export type Side = "CHILD" | "PARENT";
@@ -25,6 +26,8 @@ export type Fighter = {
   // The child's owned copy (child_characters.id), used to award XP. Absent for the parent team.
   owned_id?: string;
   level?: number;
+  buddyHearts?: number;
+  buddyEndured?: boolean;
   name: string;
   image_url: string;
   rarity: string;
@@ -49,7 +52,7 @@ export type Team = { fighters: Fighter[]; active: number; energy: number; ult?: 
 export type BattleEvent = {
   seq: number;
   kind: "attack" | "special" | "ultimate" | "hit" | "miss" | "heal" | "status" | "buff" | "tick" | "guard" | "paralyzed"
-    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega" | "max" | "maxEnd" | "tera";
+    | "faint" | "switch" | "win" | "weather" | "combo" | "item" | "recall" | "field" | "mega" | "max" | "maxEnd" | "tera" | "endure";
   side: Side;
   index: number;
   hp?: number;
@@ -449,6 +452,15 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
     defender.guard = false;
     guarded = true;
   }
+  let endured = false;
+  if (
+    defender.buddyHearts && !defender.buddyEndured && defender.hp > 1 && damage >= defender.hp
+    && rng() < buddyEndureChance(defender.buddyHearts)
+  ) {
+    damage = defender.hp - 1;
+    defender.buddyEndured = true;
+    endured = true;
+  }
   damage = Math.min(damage, defender.hp);
   defender.hp -= damage;
   attacker.damageDealt += damage;
@@ -486,6 +498,10 @@ function hit(state: BattleState, side: Side, special: Special | null, rng: Rng, 
     kind: "hit", side: other(side), index: defenderIndex, amount: damage, hp: defender.hp, max: defender.stats.hp,
     crit, multiplier, guarded, type,
   });
+  if (endured) {
+    push(state, `💖 ${defender.name} ฮึดสู้ทนไว้ที่ 1 HP เพื่อไม่ให้เทรนเนอร์เสียใจ!!`);
+    emit(state, { kind: "endure", side: other(side), index: defenderIndex, hp: defender.hp, max: defender.stats.hp });
+  }
 
   if (!special) return;
   if (special.target && defender.hp > 0) {

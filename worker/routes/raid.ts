@@ -6,6 +6,10 @@ import { getActiveCatalog } from "../lib/catalog-cache";
 import { thaiDay } from "./quests";
 import { EMOTES, parentLevelFor, rollWeather, THEME_KINDS, THEMES, WEATHER_KINDS, type ThemeKind, type WeatherKind } from "../../shared/arena";
 import { addXp, LEVEL_MAX } from "../../shared/battle";
+import {
+  BUDDY_BATTLE_LOSS_FRIENDSHIP, BUDDY_BATTLE_WIN_FRIENDSHIP, clampFriendship,
+  displayBuddyName, friendshipInfo,
+} from "../../shared/buddy";
 import { gigantamaxFormsFor } from "../../shared/dynamax";
 import {
   applyRaidAction, makeRaidBoss, makeRaidTeam, RAID_DIFFICULTY, RAID_PINGS, RAID_TEAM_SIZE,
@@ -216,11 +220,14 @@ async function awardXp(env: Env, room: RaidRoom, state: RaidState) {
   const gained = state.winner === "TEAM" ? RAID_XP_WIN : RAID_XP_LOSS;
   for (const fighter of state.players.CHILD.fighters) {
     if (!fighter.owned_id) continue;
-    const owned = await env.DB.prepare("SELECT level, xp FROM child_characters WHERE id = ? AND child_id = ?")
-      .bind(fighter.owned_id, room.child_id).first<{ level: number; xp: number }>();
+    const owned = await env.DB.prepare("SELECT level, xp, friendship FROM child_characters WHERE id = ? AND child_id = ?")
+      .bind(fighter.owned_id, room.child_id).first<{ level: number; xp: number; friendship: number }>();
     if (!owned) continue;
     const next = addXp(owned.level, owned.xp, gained);
-    updates.push(env.DB.prepare("UPDATE child_characters SET level = ?, xp = ? WHERE id = ?").bind(next.level, next.xp, fighter.owned_id));
+    const nextFriendship = fighter.buddyHearts
+      ? clampFriendship(owned.friendship + (state.winner === "TEAM" ? BUDDY_BATTLE_WIN_FRIENDSHIP : BUDDY_BATTLE_LOSS_FRIENDSHIP))
+      : owned.friendship;
+    updates.push(env.DB.prepare("UPDATE child_characters SET level = ?, xp = ?, friendship = ? WHERE id = ?").bind(next.level, next.xp, nextFriendship, fighter.owned_id));
     awards.push({ name: fighter.name, gained, level: next.level, levels_gained: next.levelsGained });
   }
   if (awards.length > 0) {
@@ -406,8 +413,11 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
       return error(400, "INVALID_TEAM", "เลือกได้ 1-2 ตัวที่ไม่ซ้ำกัน");
     }
 
-    const loaners = await selectLoaners(env);
-    const ordered: (CharacterInfo & { owned_id?: string; level: number })[] = [];
+    const [loaners, childRow] = await Promise.all([
+      selectLoaners(env),
+      env.DB.prepare("SELECT buddy_character_id FROM children WHERE id = ?").bind(room.child_id).first<{ buddy_character_id: string | null }>(),
+    ]);
+    const ordered: (CharacterInfo & { owned_id?: string; level: number; buddyHearts?: number })[] = [];
     const seenCharIds = new Set<string>();
 
     for (const raw of parsed.data.picks) {
@@ -421,14 +431,19 @@ export async function raidRoutes(request: Request, env: Env, pathname: string) {
       } else {
         const ownedId = raw.startsWith("owned:") ? raw.slice(6) : raw;
         const row = await env.DB.prepare(
-          `SELECT cc.id AS owned_id, cc.level, c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
+          `SELECT cc.id AS owned_id, cc.level, cc.nickname, cc.friendship, c.id, c.external_id, c.name, c.image_url, c.rarity, c.type_primary, c.type_secondary
            FROM child_characters cc JOIN characters c ON c.id = cc.character_id
            WHERE cc.child_id = ? AND cc.status = 'OWNED' AND cc.id = ?`,
-        ).bind(room.child_id, ownedId).first<CharacterInfo & { owned_id: string; level: number }>();
+        ).bind(room.child_id, ownedId).first<CharacterInfo & { owned_id: string; level: number; nickname: string | null; friendship: number }>();
         if (!row) return error(400, "INVALID_TEAM", "เลือกได้เฉพาะตัวใน Collection หรือตัวช่วยยืม");
         if (seenCharIds.has(row.id)) return error(400, "INVALID_TEAM", "เลือกตัวที่ไม่ซ้ำกัน");
         seenCharIds.add(row.id);
-        ordered.push(row);
+        const isBuddy = childRow?.buddy_character_id === row.owned_id;
+        ordered.push({
+          ...row,
+          name: displayBuddyName(row.name, row.nickname),
+          ...(isBuddy ? { buddyHearts: friendshipInfo(row.friendship).hearts } : {}),
+        });
       }
     }
 
