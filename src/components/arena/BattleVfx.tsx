@@ -1,5 +1,6 @@
-// Visual attack effects (elemental beams, jagged lightning bolts, particle sparks,
-// and anime speed-lines) rendered as lightweight SVG + CSS over BattleStage / RaidStage.
+// Visual attack effects (signature elemental SVGs, forked lightning bolts, claw slashes,
+// razor-leaf cyclones, ice crystals, radial sparks, anime speed-lines, and transformation bursts)
+// rendered as lightweight SVG + CSS over BattleStage / RaidStage.
 import type { CSSProperties } from "react";
 
 const TYPE_PALETTE: Record<string, { main: string; glow: string; core: string; icon: string }> = {
@@ -28,6 +29,11 @@ export function paletteFor(type?: string) {
   return TYPE_PALETTE[(type ?? "normal").toLowerCase()] ?? TYPE_PALETTE.normal;
 }
 
+const SLASH_TYPES = new Set(["fighting", "rock", "ground", "steel", "normal", "dark"]);
+const CYCLONE_TYPES = new Set(["grass", "bug", "flying"]);
+const CRYSTAL_TYPES = new Set(["ice", "fairy", "stellar"]);
+const WAVE_TYPES = new Set(["water", "poison"]);
+
 export function ElementalBeam({
   type,
   direction,
@@ -51,21 +57,56 @@ export function ElementalBeam({
         <svg className="vfx-bolt-svg" viewBox="0 0 220 220" preserveAspectRatio="none">
           <polyline
             className="vfx-bolt-glow"
-            points="30,190 78,136 58,128 124,78 104,70 185,22"
+            points="28,194 78,136 58,128 124,78 104,70 188,20"
             fill="none"
-            strokeWidth={intense ? 14 : 10}
+            strokeWidth={intense ? 15 : 10}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <polyline
+            className="vfx-bolt-glow"
+            points="78,136 112,130 140,104"
+            fill="none"
+            strokeWidth={intense ? 7 : 5}
+            strokeLinecap="round"
+          />
+          <polyline
             className="vfx-bolt-core"
-            points="30,190 78,136 58,128 124,78 104,70 185,22"
+            points="28,194 78,136 58,128 124,78 104,70 188,20"
             fill="none"
             strokeWidth={intense ? 6 : 4}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
         </svg>
+      ) : SLASH_TYPES.has(key) ? (
+        <svg className="vfx-slash-svg" viewBox="0 0 220 220">
+          <path className="vfx-slash-arc a1" d="M35 165 Q105 90 188 45" fill="none" strokeWidth={intense ? 14 : 9} strokeLinecap="round" />
+          <path className="vfx-slash-arc a2" d="M55 188 Q125 112 202 68" fill="none" strokeWidth={intense ? 11 : 7} strokeLinecap="round" />
+          <path className="vfx-slash-arc a3" d="M22 142 Q92 68 172 28" fill="none" strokeWidth={intense ? 9 : 6} strokeLinecap="round" />
+        </svg>
+      ) : WAVE_TYPES.has(key) ? (
+        <svg className="vfx-wave-svg" viewBox="0 0 220 220" preserveAspectRatio="none">
+          <path className="vfx-wave-path w1" d="M24 188 Q68 128 110 124 T192 32" fill="none" strokeWidth={intense ? 20 : 12} strokeLinecap="round" />
+          <path className="vfx-wave-path w2" d="M34 196 Q84 148 122 134 T198 46" fill="none" strokeWidth={intense ? 10 : 6} strokeLinecap="round" />
+          <circle className="vfx-wave-drop" cx="170" cy="48" r={intense ? 26 : 18} />
+        </svg>
+      ) : CYCLONE_TYPES.has(key) ? (
+        <div className="vfx-cyclone">
+          {Array.from({ length: 6 }, (_, i) => (
+            <span key={i} className="vfx-leaf" style={{ "--leaf-i": i } as CSSProperties}>{colors.icon}</span>
+          ))}
+          <span className="vfx-beam-ring r1" />
+          <span className="vfx-beam-ring r2" />
+        </div>
+      ) : CRYSTAL_TYPES.has(key) ? (
+        <div className="vfx-crystal-burst">
+          <span className="vfx-beam-line" />
+          {Array.from({ length: 6 }, (_, i) => (
+            <i key={i} className="vfx-shard" style={{ "--shard-angle": `${i * 60}deg` } as CSSProperties} />
+          ))}
+          <span className="vfx-beam-orb">{colors.icon}</span>
+        </div>
       ) : (
         <>
           <span className="vfx-beam-line" />
@@ -103,4 +144,26 @@ export function ImpactSparks({
 
 export function SpeedLines({ tone = "crit" }: { tone?: "crit" | "ultimate" | "combo" | "break" }) {
   return <div className={`vfx-speedlines tone-${tone}`} aria-hidden="true" />;
+}
+
+export function TransformBurst({
+  kind,
+  name,
+}: {
+  kind: "mega" | "max" | "tera";
+  name: string;
+}) {
+  const icon = kind === "mega" ? "💎" : kind === "max" ? "☁️" : "💠";
+  const label = kind === "mega" ? "MEGA EVOLUTION" : kind === "max" ? "DYNAMAX POWER" : "TERASTALLIZE";
+  return (
+    <div className={`vfx-transform kind-${kind}`} aria-hidden="true">
+      <span className="vfx-transform-pillar" />
+      <span className="vfx-transform-ring r1" />
+      <span className="vfx-transform-ring r2" />
+      <div className="vfx-transform-title">
+        <small>{icon} {label}</small>
+        <strong>{name}!</strong>
+      </div>
+    </div>
+  );
 }

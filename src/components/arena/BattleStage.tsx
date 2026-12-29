@@ -3,7 +3,8 @@ import { ENERGY_MAX, fighterAppearance, other, STATUS_INFO, THEMES, ultOf, ULT_M
 import MegaArtwork from "../MegaArtwork";
 import { TypeBadges, typeLabel } from "../TypeBadge";
 import { STELLAR } from "../../../shared/tera";
-import { ElementalBeam, ImpactSparks, SpeedLines } from "./BattleVfx";
+import ArenaBackdropSvg from "./ArenaBackdropSvg";
+import { ElementalBeam, ImpactSparks, SpeedLines, TransformBurst } from "./BattleVfx";
 import { sfx } from "./sound";
 import type { Display, Float, Fx, Impact } from "./usePlayback";
 
@@ -117,10 +118,7 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
   return (
     <div className={"arena-stage " + fx.screen + (danger ? " danger" : "") + " stage-" + (state.weather ?? "CLEAR").toLowerCase() + (state.theme ? " theme-" + state.theme.toLowerCase() : "") + (state.winner ? " battle-finished" : state.turn === me ? " turn-mine" : " turn-foe")}>
       <div className="arena-scene" aria-hidden="true">
-        <span className="arena-scene-orb" />
-        <span className="arena-scene-landmark" />
-        <span className="arena-scene-horizon" />
-        <span className="arena-scene-floor" />
+        <ArenaBackdropSvg theme={state.theme} />
         <span className="arena-platform platform-foe" />
         <span className="arena-platform platform-mine" />
         <span className="arena-spotlight spotlight-foe" />
@@ -149,6 +147,7 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
         </div>
       )}
       {fx.speedlines && <SpeedLines tone={fx.speedlines} />}
+      {fx.transform && <TransformBurst kind={fx.transform.kind} name={fx.transform.name} />}
       {fx.beam && <ElementalBeam key={fx.beam.id} type={fx.beam.type} direction={fx.beam.from === me ? "up" : "down"} intense={fx.beam.intense} />}
       {intro}
       {fx.cutin && (

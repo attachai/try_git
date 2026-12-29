@@ -5,7 +5,8 @@ import {
   type RaidActor, type RaidPlayer, type RaidState,
 } from "../../../shared/raid";
 import { STELLAR } from "../../../shared/tera";
-import { ElementalBeam, ImpactSparks, SpeedLines } from "./BattleVfx";
+import ArenaBackdropSvg from "./ArenaBackdropSvg";
+import { ElementalBeam, ImpactSparks, SpeedLines, TransformBurst } from "./BattleVfx";
 import MegaArtwork from "../MegaArtwork";
 import { TypeBadges, typeLabel } from "../TypeBadge";
 
@@ -19,6 +20,7 @@ export type RaidFx = {
   beam: { id: number; direction: "up-left" | "up-right" | "down"; type: string; intense: boolean } | null;
   impact: RaidImpact | null;
   speedlines: "crit" | "ultimate" | "combo" | "break" | null;
+  transform: { kind: "mega" | "max" | "tera"; name: string } | null;
   unityCutin: { move: string } | null;
   confetti: boolean;
 };
@@ -145,10 +147,10 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
       }
     >
       <div className="arena-scene" aria-hidden="true">
-        <span className="arena-scene-orb" />
-        <span className="arena-scene-landmark" />
-        <span className="arena-scene-horizon" />
-        <span className="arena-scene-floor" />
+        <ArenaBackdropSvg theme={state.theme} />
+        <span className="arena-ambient">
+          {Array.from({ length: 8 }, (_, i) => <i key={i} />)}
+        </span>
       </div>
       <div className="arena-venue-badge" aria-hidden="true">
         <span>{theme?.icon ?? "🐉"}</span>
@@ -162,6 +164,7 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
       </div>
 
       {fx.speedlines && <SpeedLines tone={fx.speedlines} />}
+      {fx.transform && <TransformBurst kind={fx.transform.kind} name={fx.transform.name} />}
       {fx.beam && <ElementalBeam key={fx.beam.id} type={fx.beam.type} direction={fx.beam.direction} intense={fx.beam.intense} />}
       {fx.banner && <div className={"arena-banner-move raid-banner tone-" + fx.banner.tone}>{fx.banner.text}</div>}
 

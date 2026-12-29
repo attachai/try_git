@@ -21,7 +21,7 @@ import RaidStage, { type RaidFx } from "./RaidStage";
 import type { RaidViewData } from "./useRaidRoom";
 import { buzz, sfx } from "./sound";
 
-const EMPTY_FX: RaidFx = { screen: "", banner: null, sprite: {}, floats: [], beam: null, impact: null, speedlines: null, unityCutin: null, confetti: false };
+const EMPTY_FX: RaidFx = { screen: "", banner: null, sprite: {}, floats: [], beam: null, impact: null, speedlines: null, transform: null, unityCutin: null, confetti: false };
 const EMOTE_FLOAT_MS = 2600;
 const FLOAT_MS = 1300;
 const EVENT_MS = 520;
@@ -77,7 +77,7 @@ export default function RaidView({ view, onView }: Props) {
       actor === "CHILD" ? "up-left" : actor === "PARENT" ? "up-right" : "down";
 
     const runEvent = (ev: RaidEvent) => {
-      setFx((cur) => ({ ...cur, screen: "", banner: null, sprite: {}, beam: null, impact: null, speedlines: null, unityCutin: null }));
+      setFx((cur) => ({ ...cur, screen: "", banner: null, sprite: {}, beam: null, impact: null, speedlines: null, transform: null, unityCutin: null }));
       switch (ev.kind) {
         case "attack":
           sfx.swing();
@@ -180,10 +180,18 @@ export default function RaidView({ view, onView }: Props) {
           break;
         case "mega":
         case "max":
-        case "tera":
-          sfx.special();
-          setFx((cur) => ({ ...cur, sprite: { [ev.actor]: ev.kind }, banner: { text: "✨ " + (ev.move ?? "แปลงร่าง!"), tone: "special" } }));
+        case "tera": {
+          const kind = ev.kind;
+          sfx.ultimate();
+          setFx((cur) => ({
+            ...cur,
+            sprite: { [ev.actor]: kind },
+            screen: kind === "max" ? "shake" : "",
+            speedlines: "ultimate",
+            transform: { kind, name: ev.move ?? "แปลงร่าง!" },
+          }));
           break;
+        }
         case "faint":
           sfx.faint();
           setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "faint" } }));

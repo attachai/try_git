@@ -14,6 +14,7 @@ export type Fx = {
   projectile: { from: Side; icon: string } | null;
   beam: { id: number; from: Side; type: string; intense: boolean } | null;
   speedlines: "crit" | "ultimate" | "combo" | null;
+  transform: { kind: "mega" | "max" | "tera"; name: string } | null;
   confetti: boolean;
   cutin: { side: Side; name: string; type: string; index: number } | null;
   commentary: { id: number; text: string; tone: string } | null;
@@ -30,7 +31,7 @@ export type Display = {
   tera: Record<Side, (string | null)[]>;
 };
 
-const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, beam: null, speedlines: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
+const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, beam: null, speedlines: null, transform: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
 const COMMENTARY_MS = 1500;
 const STREAK_CALLOUT = 3;
 const FLOAT_MS = 1200;
@@ -119,7 +120,7 @@ export function usePlayback(state: BattleState, me: Side) {
 
     function play(event: BattleEvent) {
       const foe: Side = event.side === "CHILD" ? "PARENT" : "CHILD";
-      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, beam: null, speedlines: null, cutin: null, field: null, impact: null }));
+      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, beam: null, speedlines: null, transform: null, cutin: null, field: null, impact: null }));
       switch (event.kind) {
         case "attack":
           sfx.swing();
@@ -156,31 +157,35 @@ export function usePlayback(state: BattleState, me: Side) {
         case "mega":
           current.mega[event.side][event.index] = true;
           showCurrent();
-          sfx.special();
+          sfx.ultimate();
           setFx((fx) => ({
             ...fx,
             sprite: { [event.side]: "mega" },
-            banner: { text: "💎 " + (event.move ?? "เมก้าวิวัฒนาการ"), type: "mega" },
+            speedlines: "ultimate",
+            transform: { kind: "mega", name: event.move ?? "เมก้าวิวัฒนาการ" },
           }));
           break;
         case "tera":
           current.tera[event.side][event.index] = event.type ?? null;
           showCurrent();
-          sfx.special();
+          sfx.ultimate();
           setFx((fx) => ({
             ...fx,
             sprite: { [event.side]: "tera" },
-            banner: { text: "💠 " + (event.move ?? "เทราสตัล"), type: "tera" },
+            speedlines: "combo",
+            transform: { kind: "tera", name: event.move ?? "เทราสตัล" },
           }));
           break;
         case "max":
           current.maxForms[event.side][event.index] = event.maxForm ?? null;
           setHp(event);
-          sfx.special();
+          sfx.ultimate();
           setFx((fx) => ({
             ...fx,
             sprite: { [event.side]: "max" },
-            banner: { text: "☁️ " + (event.move ?? "Dynamax"), type: "max" },
+            screen: "shake",
+            speedlines: "ultimate",
+            transform: { kind: "max", name: event.move ?? "Dynamax" },
           }));
           break;
         case "maxEnd":
