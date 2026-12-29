@@ -66,6 +66,23 @@ export const sfx = {
   fight: () => { tone(523, 0.12, { gain: 0.06 }); tone(1046, 0.3, { gain: 0.06, delay: 0.1 }); },
   fanfare: () => [523, 659, 784, 659, 784, 1046].forEach((f, i) => tone(f, i === 5 ? 0.45 : 0.14, { type: "triangle", gain: 0.06, delay: 0.9 + i * 0.13 })),
   lose: () => [392, 330, 262].forEach((f, i) => tone(f, 0.22, { type: "triangle", gain: 0.05, delay: i * 0.15 })),
+  combo: () => {
+    [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.14, { type: "sawtooth", gain: 0.05, delay: i * 0.05 }));
+    noise(0.18, 0.09);
+  },
+  ultimate: () => {
+    tone(140, 0.45, { type: "sawtooth", to: 920, gain: 0.06 });
+    tone(220, 0.35, { type: "triangle", to: 1320, gain: 0.05, delay: 0.08 });
+    noise(0.24, 0.1);
+  },
+  shieldBreak: () => {
+    noise(0.26, 0.13);
+    [1320, 988, 659, 220].forEach((f, i) => tone(f, 0.12, { type: "triangle", gain: 0.06, delay: i * 0.05 }));
+  },
+  cover: () => {
+    tone(440, 0.1, { type: "triangle", gain: 0.06 });
+    tone(660, 0.16, { type: "sine", gain: 0.06, delay: 0.07 });
+  },
 };
 
 export function buzz(pattern: number | number[]) {

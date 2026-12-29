@@ -3,6 +3,7 @@ import { ENERGY_MAX, fighterAppearance, other, STATUS_INFO, THEMES, ultOf, ULT_M
 import MegaArtwork from "../MegaArtwork";
 import { TypeBadges, typeLabel } from "../TypeBadge";
 import { STELLAR } from "../../../shared/tera";
+import { ElementalBeam, ImpactSparks, SpeedLines } from "./BattleVfx";
 import { sfx } from "./sound";
 import type { Display, Float, Fx, Impact } from "./usePlayback";
 
@@ -29,14 +30,20 @@ function FighterCard({ team, side, isTurn, mine, label, display, sprite, floats,
   const hp = display ? display.hp[side][active] : fighter.hp;
   const maxHp = display ? display.maxHp[side][active] : fighter.stats.hp;
   const percent = Math.round((hp / maxHp) * 100);
+  const statusAuras = fighter.statuses.map((s) => " aura-" + s.kind.toLowerCase()).join("");
   return (
     <div className={"arena-fighter" + (mine ? " mine" : " foe") + (isTurn ? " turn" : "") + (mega ? " is-mega" : "") + (maxForm ? " is-max" : "")}
       data-tera={tera ?? undefined} style={tera ? { "--tera-color": TERA_COLORS[tera] } as CSSProperties : undefined}>
-      <div className={"arena-sprite" + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
+      <div className={"arena-sprite" + (hp > 0 ? " is-alive" : "") + (fighter.guard ? " aura-guard" : "") + statusAuras + (sprite ? " fx-" + sprite : "")} key={fighter.id + active}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
         {tera && <div className="tera-crystals" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
         {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
-        {impact && <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true"><i /><i /><i /></div>}
+        {impact && (
+          <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true">
+            <i /><i /><i />
+            <ImpactSparks type={impact.type} tone={impact.tone} />
+          </div>
+        )}
         <div className="battle-floats" aria-hidden="true">
           {floats.map((float) => <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>)}
         </div>
@@ -141,9 +148,12 @@ export default function BattleStage({ state, me, labels, display, fx, playing, c
           {fx.field.kind === "CHEER" && <span className="crowd">{"🙌📣🎉👏🙌📣🎉👏"}</span>}
         </div>
       )}
+      {fx.speedlines && <SpeedLines tone={fx.speedlines} />}
+      {fx.beam && <ElementalBeam key={fx.beam.id} type={fx.beam.type} direction={fx.beam.from === me ? "up" : "down"} intense={fx.beam.intense} />}
       {intro}
       {fx.cutin && (
         <div className={"arena-cutin cutin-" + fx.cutin.type + (fx.cutin.side === me ? " mine" : " foe")} aria-hidden="true">
+          <span className="cutin-speed" />
           {cutinFighter && cutinAppearance && <MegaArtwork src={cutinAppearance.image_url} fallback={cutinFighter.image_url} />}
           <strong>💥 {fx.cutin.name}!!</strong>
         </div>

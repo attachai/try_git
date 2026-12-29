@@ -21,7 +21,7 @@ import RaidStage, { type RaidFx } from "./RaidStage";
 import type { RaidViewData } from "./useRaidRoom";
 import { buzz, sfx } from "./sound";
 
-const EMPTY_FX: RaidFx = { screen: "", banner: null, sprite: {}, floats: [], unityCutin: null, confetti: false };
+const EMPTY_FX: RaidFx = { screen: "", banner: null, sprite: {}, floats: [], beam: null, impact: null, speedlines: null, unityCutin: null, confetti: false };
 const EMOTE_FLOAT_MS = 2600;
 const FLOAT_MS = 1300;
 const EVENT_MS = 520;
@@ -73,48 +73,68 @@ export default function RaidView({ view, onView }: Props) {
       }, FLOAT_MS));
     };
 
+    const beamDir = (actor: RaidEvent["actor"]): "up-left" | "up-right" | "down" =>
+      actor === "CHILD" ? "up-left" : actor === "PARENT" ? "up-right" : "down";
+
     const runEvent = (ev: RaidEvent) => {
-      setFx((cur) => ({ ...cur, screen: "", banner: null, sprite: {}, unityCutin: null }));
+      setFx((cur) => ({ ...cur, screen: "", banner: null, sprite: {}, beam: null, impact: null, speedlines: null, unityCutin: null }));
       switch (ev.kind) {
         case "attack":
           sfx.swing();
-          setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "lunge" } }));
+          setFx((cur) => ({
+            ...cur,
+            sprite: { [ev.actor]: "lunge" },
+            beam: { id: ev.seq, direction: beamDir(ev.actor), type: (ev.type ?? "Normal").toLowerCase(), intense: false },
+          }));
           break;
         case "special":
           sfx.special();
           setFx((cur) => ({
             ...cur,
             sprite: { [ev.actor]: "charge" },
+            screen: "flash flash-" + (ev.type ?? "Normal").toLowerCase(),
+            beam: { id: ev.seq, direction: beamDir(ev.actor), type: (ev.type ?? "Normal").toLowerCase(), intense: true },
             banner: { text: "🌟 " + (ev.move ?? "ท่าพิเศษ") + "!", tone: "special" },
           }));
           break;
         case "unity":
-          sfx.special();
+          sfx.ultimate();
           buzz([60, 40, 80, 40, 120]);
-          setFx((cur) => ({ ...cur, screen: "shake", unityCutin: { move: ev.move ?? "ท่าประสานพลังคู่" } }));
+          setFx((cur) => ({
+            ...cur,
+            screen: "shake crit-zoom flash flash-" + (ev.type ?? "Normal").toLowerCase(),
+            speedlines: "ultimate",
+            beam: { id: ev.seq, direction: beamDir(ev.actor), type: (ev.type ?? "Normal").toLowerCase(), intense: true },
+            unityCutin: { move: ev.move ?? "ท่าประสานพลังคู่" },
+          }));
           break;
-        case "hit":
+        case "hit": {
           if (ev.crit) { sfx.crit(); buzz([40, 30, 60]); } else sfx.hit();
+          const heavy = Boolean(ev.crit || (ev.multiplier ?? 1) >= 2) && !ev.guarded;
           setFx((cur) => ({
             ...cur,
             sprite: { [ev.actor]: ev.guarded ? "guard" : "hurt" },
-            screen: ev.crit ? "shake" : "",
+            screen: heavy ? "shake crit-zoom" : ev.crit ? "shake" : "",
+            speedlines: heavy ? "crit" : null,
+            impact: { id: ev.seq, actor: ev.actor, type: (ev.type ?? "Normal").toLowerCase(), tone: ev.guarded ? "shield" : ev.crit ? "critical" : "hit" },
           }));
           addFloat(ev.actor, (ev.crit ? "คริติคอล " : "") + "−" + ev.amount, ev.crit ? "crit" : "damage");
           if (ev.coveredBy) addFloat(ev.actor, "🛡️ รับแทนคู่หู!", "shield");
           else if ((ev.multiplier ?? 1) >= 1.5) addFloat(ev.actor, "ได้เปรียบ ×" + ev.multiplier, "good");
           break;
+        }
         case "miss":
           sfx.miss();
           setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "dodge" } }));
           addFloat(ev.actor, "หลบได้ 💨", "miss");
           break;
         case "combo":
-          sfx.crit();
+          sfx.combo();
           buzz([30, 30, 50]);
           setFx((cur) => ({
             ...cur,
-            screen: "shake",
+            screen: "shake crit-zoom",
+            speedlines: "combo",
             banner: { text: (ev.crossTeam ? "🤝 คอมโบแท็กทีม! " : "🔗 คอมโบ! ") + (ev.combo ?? ""), tone: "combo" },
           }));
           break;
@@ -123,12 +143,18 @@ export default function RaidView({ view, onView }: Props) {
           setFx((cur) => ({ ...cur, banner: { text: `🛡️ บอสกางเกราะ ${ev.shield} ชั้น!`, tone: "shield" } }));
           break;
         case "shieldBreak":
-          sfx.crit();
+          sfx.shieldBreak();
           buzz([50, 30, 80]);
-          setFx((cur) => ({ ...cur, screen: "shake", banner: { text: "💥 เกราะบอสแตก! บอสมึนข้ามตา!", tone: "break" } }));
+          setFx((cur) => ({
+            ...cur,
+            screen: "shake crit-zoom",
+            speedlines: "break",
+            impact: { id: ev.seq, actor: "BOSS", type: "stellar", tone: "critical" },
+            banner: { text: "💥 เกราะบอสแตก! บอสมึนข้ามตา!", tone: "break" },
+          }));
           break;
         case "cover":
-          sfx.guard();
+          sfx.cover();
           setFx((cur) => ({ ...cur, sprite: { [ev.actor]: "guard" } }));
           addFloat(ev.actor, "🛡️ พร้อมปกป้อง!", "shield");
           break;

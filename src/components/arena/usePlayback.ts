@@ -12,6 +12,8 @@ export type Fx = {
   banner: { text: string; type: string } | null;
   screen: string;
   projectile: { from: Side; icon: string } | null;
+  beam: { id: number; from: Side; type: string; intense: boolean } | null;
+  speedlines: "crit" | "ultimate" | "combo" | null;
   confetti: boolean;
   cutin: { side: Side; name: string; type: string; index: number } | null;
   commentary: { id: number; text: string; tone: string } | null;
@@ -28,7 +30,7 @@ export type Display = {
   tera: Record<Side, (string | null)[]>;
 };
 
-const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
+const EMPTY_FX: Fx = { sprite: {}, floats: [], banner: null, screen: "", projectile: null, beam: null, speedlines: null, confetti: false, cutin: null, commentary: null, field: null, impact: null };
 const COMMENTARY_MS = 1500;
 const STREAK_CALLOUT = 3;
 const FLOAT_MS = 1200;
@@ -117,11 +119,15 @@ export function usePlayback(state: BattleState, me: Side) {
 
     function play(event: BattleEvent) {
       const foe: Side = event.side === "CHILD" ? "PARENT" : "CHILD";
-      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, cutin: null, field: null, impact: null }));
+      setFx((fx) => ({ ...fx, sprite: {}, banner: null, screen: "", projectile: null, beam: null, speedlines: null, cutin: null, field: null, impact: null }));
       switch (event.kind) {
         case "attack":
           sfx.swing();
-          setFx((fx) => ({ ...fx, sprite: { [event.side]: "lunge" } }));
+          setFx((fx) => ({
+            ...fx,
+            sprite: { [event.side]: "lunge" },
+            beam: { id: event.seq, from: event.side, type: (event.type ?? "Normal").toLowerCase(), intense: false },
+          }));
           break;
         case "special":
           sfx.special();
@@ -130,16 +136,19 @@ export function usePlayback(state: BattleState, me: Side) {
             sprite: { [event.side]: "charge" },
             banner: { text: "🌟 " + (event.move ?? "ท่าพิเศษ") + "!", type: (event.type ?? "Normal").toLowerCase() },
             screen: "flash flash-" + (event.type ?? "Normal").toLowerCase(),
+            beam: { id: event.seq, from: event.side, type: (event.type ?? "Normal").toLowerCase(), intense: true },
             projectile: { from: event.side, icon: TYPE_ICON[event.type ?? ""] ?? "✨" },
           }));
           break;
         case "ultimate":
-          sfx.special();
+          sfx.ultimate();
           buzz([60, 40, 60, 40, 120]);
           setFx((fx) => ({
             ...fx,
             sprite: { [event.side]: "charge" },
             cutin: { side: event.side, name: event.move ?? "ท่าไม้ตาย", type: (event.type ?? "Normal").toLowerCase(), index: event.index },
+            beam: { id: event.seq, from: event.side, type: (event.type ?? "Normal").toLowerCase(), intense: true },
+            speedlines: "ultimate",
             screen: "flash flash-" + (event.type ?? "Normal").toLowerCase(),
           }));
           say("ท่าไม้ตาย!!! 💥", "ultimate");
@@ -187,7 +196,14 @@ export function usePlayback(state: BattleState, me: Side) {
           else if ((event.multiplier ?? 1) >= 2) say("แรงสุดๆ! ได้เปรียบธาตุ ×2!", "good");
           else if (streak.current[foe] === STREAK_CALLOUT) say("ตีโดนติดกัน " + STREAK_CALLOUT + " ครั้ง! ร้อนแรง 🔥", "hype");
           const impact: Impact = { id: event.seq, side: event.side, type: (event.type ?? "Normal").toLowerCase(), tone: event.guarded ? "shield" : event.crit ? "critical" : "hit" };
-          setFx((fx) => ({ ...fx, sprite: { [event.side]: event.guarded ? "guard" : "hurt" }, screen: event.crit && !event.guarded ? "shake" : "", impact }));
+          const heavyHit = (event.crit || (event.multiplier ?? 1) >= 2) && !event.guarded;
+          setFx((fx) => ({
+            ...fx,
+            sprite: { [event.side]: event.guarded ? "guard" : "hurt" },
+            screen: heavyHit ? "shake crit-zoom" : "",
+            speedlines: heavyHit ? "crit" : null,
+            impact,
+          }));
           addFloat(event.side, (event.crit ? "คริติคอล " : "") + "−" + event.amount, event.crit ? "crit" : "damage");
           if ((event.multiplier ?? 1) >= 1.5) addFloat(event.side, "ได้เปรียบ! ×" + event.multiplier, "good");
           else if ((event.multiplier ?? 1) < 1) addFloat(event.side, "แพ้ทาง ×" + event.multiplier, "weak");
@@ -250,9 +266,9 @@ export function usePlayback(state: BattleState, me: Side) {
           break;
         }
         case "combo":
-          sfx.crit();
+          sfx.combo();
           buzz([30, 30, 30]);
-          setFx((fx) => ({ ...fx, sprite: { [event.side]: "hurt" }, screen: "shake" }));
+          setFx((fx) => ({ ...fx, sprite: { [event.side]: "hurt" }, screen: "shake crit-zoom", speedlines: "combo" }));
           addFloat(event.side, "🔗 " + event.combo, "crit");
           say("🔗 คอมโบ! " + event.combo + "!", "crit");
           break;

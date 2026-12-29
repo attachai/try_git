@@ -5,15 +5,20 @@ import {
   type RaidActor, type RaidPlayer, type RaidState,
 } from "../../../shared/raid";
 import { STELLAR } from "../../../shared/tera";
+import { ElementalBeam, ImpactSparks, SpeedLines } from "./BattleVfx";
 import MegaArtwork from "../MegaArtwork";
 import { TypeBadges, typeLabel } from "../TypeBadge";
 
 export type RaidFloat = { id: number; actor: RaidActor; text: string; tone: string };
+export type RaidImpact = { id: number; actor: RaidActor; type: string; tone: "hit" | "critical" | "shield" };
 export type RaidFx = {
   screen: string;
   banner: { text: string; tone: string } | null;
   sprite: Partial<Record<RaidActor, string>>;
   floats: RaidFloat[];
+  beam: { id: number; direction: "up-left" | "up-right" | "down"; type: string; intense: boolean } | null;
+  impact: RaidImpact | null;
+  speedlines: "crit" | "ultimate" | "combo" | "break" | null;
   unityCutin: { move: string } | null;
   confetti: boolean;
 };
@@ -33,13 +38,14 @@ type Props = {
   reactions?: ReactNode;
 };
 
-function AllyCard({ state, side, mine, label, sprite, floats }: {
+function AllyCard({ state, side, mine, label, sprite, floats, impact }: {
   state: RaidState;
   side: RaidPlayer;
   mine: boolean;
   label: string;
   sprite?: string;
   floats: RaidFloat[];
+  impact?: RaidImpact;
 }) {
   const team = state.players[side];
   const fighter = activeRaidFighter(state, side);
@@ -50,6 +56,7 @@ function AllyCard({ state, side, mine, label, sprite, floats }: {
   const identity = fighterAppearance(fighter, mega, maxForm, tera);
   const percent = Math.max(0, Math.round((fighter.hp / fighter.stats.hp) * 100));
   const isTurn = !state.winner && state.turn === side;
+  const statusAuras = fighter.statuses.map((s) => " aura-" + s.kind.toLowerCase()).join("");
 
   return (
     <div
@@ -70,10 +77,16 @@ function AllyCard({ state, side, mine, label, sprite, floats }: {
         {isTurn && <span className="raid-turn-pill">ถึงตา!</span>}
         {team.covering && <span className="raid-cover-pill">🛡️ ปกป้องคู่หู</span>}
       </div>
-      <div className={"arena-sprite raid-ally-sprite" + (sprite ? " fx-" + sprite : "")}>
+      <div className={"arena-sprite raid-ally-sprite" + (alive ? " is-alive" : "") + (fighter.guard || team.covering ? " aura-guard" : "") + statusAuras + (sprite ? " fx-" + sprite : "")}>
         <MegaArtwork src={identity.image_url} fallback={fighter.image_url} />
         {tera && <div className="tera-crystals" aria-hidden="true"><i /><i /><i /><i /><i /></div>}
         {maxForm && <span className="max-clouds" aria-hidden="true">● ● ●</span>}
+        {impact && (
+          <div key={impact.id} className={`battle-impact flash-${impact.type} impact-${impact.tone}`} aria-hidden="true">
+            <i /><i /><i />
+            <ImpactSparks type={impact.type} tone={impact.tone} />
+          </div>
+        )}
         <div className="battle-floats" aria-hidden="true">
           {floats.map((float) => <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>)}
         </div>
@@ -148,10 +161,13 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
         ))}
       </div>
 
+      {fx.speedlines && <SpeedLines tone={fx.speedlines} />}
+      {fx.beam && <ElementalBeam key={fx.beam.id} type={fx.beam.type} direction={fx.beam.direction} intense={fx.beam.intense} />}
       {fx.banner && <div className={"arena-banner-move raid-banner tone-" + fx.banner.tone}>{fx.banner.text}</div>}
 
       {fx.unityCutin && (
         <div className="arena-cutin raid-unity-cutin" aria-hidden="true">
+          <span className="cutin-speed" />
           <div className="raid-unity-portraits">
             <MegaArtwork src={fighterAppearance(childFighter).image_url} fallback={childFighter.image_url} />
             <MegaArtwork src={fighterAppearance(parentFighter).image_url} fallback={parentFighter.image_url} />
@@ -169,9 +185,23 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
           </div>
         )}
         <div className="raid-boss-card">
-          <div className={"arena-sprite raid-boss-sprite is-max" + (fx.sprite.BOSS ? " fx-" + fx.sprite.BOSS : "")}>
+          <div
+            className={
+              "arena-sprite raid-boss-sprite is-max"
+              + (boss.hp > 0 ? " is-alive" : "")
+              + (boss.shield > 0 ? " aura-guard" : "")
+              + boss.statuses.map((s) => " aura-" + s.kind.toLowerCase()).join("")
+              + (fx.sprite.BOSS ? " fx-" + fx.sprite.BOSS : "")
+            }
+          >
             <MegaArtwork src={bossDisplay.image_url} fallback={boss.image_url} />
             <span className="max-clouds" aria-hidden="true">● ● ●</span>
+            {fx.impact?.actor === "BOSS" && (
+              <div key={fx.impact.id} className={`battle-impact flash-${fx.impact.type} impact-${fx.impact.tone}`} aria-hidden="true">
+                <i /><i /><i />
+                <ImpactSparks type={fx.impact.type} tone={fx.impact.tone} />
+              </div>
+            )}
             <div className="battle-floats" aria-hidden="true">
               {fx.floats.filter((f) => f.actor === "BOSS").map((float) => (
                 <span key={float.id} className={"arena-float float-" + float.tone}>{float.text}</span>
@@ -220,6 +250,7 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
           label={labels.CHILD}
           sprite={fx.sprite.CHILD}
           floats={fx.floats.filter((f) => f.actor === "CHILD")}
+          impact={fx.impact?.actor === "CHILD" ? fx.impact : undefined}
         />
         <AllyCard
           state={state}
@@ -228,6 +259,7 @@ export default function RaidStage({ state, me, labels, fx, reactions }: Props) {
           label={labels.PARENT}
           sprite={fx.sprite.PARENT}
           floats={fx.floats.filter((f) => f.actor === "PARENT")}
+          impact={fx.impact?.actor === "PARENT" ? fx.impact : undefined}
         />
       </div>
 
